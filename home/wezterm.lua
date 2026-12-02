@@ -8,8 +8,9 @@ config.window_padding = {
   top = 0,
   bottom = 0
 }
--- JetBrains Mono ships inside wezterm, so a machine without the Nerd Font still gets a sane font
-config.font = wezterm.font_with_fallback { 'MesloLGS Nerd Font Mono', 'JetBrains Mono' }
+-- OpenMono Nerd comes from install/openmono.sh. JetBrains Mono and the Nerd Font symbols ship inside
+-- wezterm, so a machine without it still gets a sane font and icons.
+config.font = wezterm.font_with_fallback { 'OpenMono Nerd', 'JetBrains Mono' }
 config.color_scheme = "Dracula (Official)"
 config.hide_tab_bar_if_only_one_tab = true
 config.tab_bar_at_bottom = true

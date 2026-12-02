@@ -17,6 +17,7 @@ install/tree-sitter-cli.sh # tree-sitter CLI; nvim-treesitter needs it to build 
 install/roslyn.sh          # C# language server for nvim; run where `dotnet` resolves (a project with a mise pin)
 install/wezterm.sh         # optional: wezterm from its apt repo (not on WSL)
 install/wezterm-windows.sh # WSL: point wezterm on Windows at home/wezterm.lua (run from this checkout)
+install/openmono.sh        # OpenMono Nerd font for wezterm; on WSL it installs into Windows for your user
 install/claude-code.sh     # optional: Claude Code
 ```
 
@@ -64,7 +65,7 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   Ctrl+L. The status bar shows the active pane's path and branch (orange when the tree is dirty), battery
   on laptops, date and the weather. `prefix f` opens the project picker: a popup listing every directory
   under `~/projects` and every Claude worktree inside them. Picking one cds the current pane's shell into it.
-- **wezterm**: Dracula, Meslo Nerd Font with JetBrains Mono fallback, F11 fullscreen, Shift+Enter inserts a
+- **wezterm**: Dracula, OpenMono Nerd with JetBrains Mono fallback, F11 fullscreen, Shift+Enter inserts a
   newline in Claude Code.
 - **nvim** (0.12, built-in `vim.pack`): fzf-lua, which-key, gitsigns, nvim-treesitter, mini.statusline,
   roslyn.nvim, Dracula. LSP for C# (Roslyn) and Go (gopls, with format and import organizing on save), built-in
