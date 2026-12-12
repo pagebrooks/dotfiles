@@ -70,6 +70,7 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   Ctrl+L. The status bar shows the active pane's path and branch (orange when the tree is dirty), battery
   on laptops, date and the weather. `prefix f` opens the project picker: a popup listing every directory
   under `~/projects` and every Claude worktree inside them. Picking one cds the current pane's shell into it.
+  Directories with uncommitted files are marked with an orange `●` and their count; `Ctrl+D` shows only those.
 - **wezterm**: Dracula, OpenMono Nerd with JetBrains Mono fallback, F11 fullscreen, Shift+Enter inserts a
   newline in Claude Code.
 - **nvim** (0.12, built-in `vim.pack`): fzf-lua, which-key, gitsigns, nvim-treesitter, mini.statusline,
