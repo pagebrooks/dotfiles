@@ -1,3 +1,20 @@
 [tools]
 go = "1.26.8"
 node = "lts"
+
+# nvim's language servers and formatters; init.lua enables them. `mise install` puts them all on PATH
+# through the shims, on any machine, with no per-language install scripts.
+"go:golang.org/x/tools/gopls" = "latest"
+"go:mvdan.cc/gofumpt" = "latest"
+"go:honnef.co/go/tools/cmd/staticcheck" = "latest"
+lua-language-server = "latest"
+"npm:bash-language-server" = "latest"
+shellcheck = "latest" # bash-language-server runs it for diagnostics
+shfmt = "latest"      # bash-language-server formats with it
+"npm:vscode-langservers-extracted" = "latest" # json, html, css
+"npm:yaml-language-server" = "latest"
+"npm:typescript-language-server" = "latest"
+"npm:typescript" = "5" # not 7: the 7.x native preview ships no tsserver.js, which the language server needs
+"npm:pyright" = "latest" # python types, hover, definitions
+ruff = "latest"          # python lint and formatting
+taplo = "latest"         # toml

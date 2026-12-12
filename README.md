@@ -13,18 +13,11 @@ install/deps.sh            # apt packages, fd/bat symlinks, delta, mise, fzf; on
 install/nvim.sh            # Neovim release into ~/.local (stable | nightly | vX.Y.Z)
 install/tree-sitter-cli.sh # tree-sitter CLI; nvim-treesitter needs it to build parsers
 ./link.sh                  # symlinks; backs up anything real that is in the way
-~/.local/bin/mise install  # go and node pinned in config/mise/config.toml
+~/.local/bin/mise install  # go, node, and nvim's language servers and formatters (config/mise/config.toml)
 install/roslyn.sh          # C# language server for nvim; run where `dotnet` resolves (a project with a mise pin)
 install/wezterm.sh         # optional: wezterm from its apt repo (not on WSL)
 install/wezterm-windows.sh # WSL: point wezterm on Windows at home/wezterm.lua (run from this checkout)
 install/claude-code.sh     # optional: Claude Code
-```
-
-Go tooling for nvim is not scripted yet. After `mise install`:
-
-```sh
-go install golang.org/x/tools/gopls@latest mvdan.cc/gofumpt@latest honnef.co/go/tools/cmd/staticcheck@latest
-mise reshim   # mise sets GOBIN inside its Go install, so the shims are what put these on PATH
 ```
 
 Then open a new terminal (bashrc execs tmux) and start nvim once; `vim.pack` clones the plugins at the
@@ -69,8 +62,11 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
 - **wezterm**: Dracula, Meslo Nerd Font with JetBrains Mono fallback, F11 fullscreen, Shift+Enter inserts a
   newline in Claude Code.
 - **nvim** (0.12, built-in `vim.pack`): fzf-lua, which-key, gitsigns, nvim-treesitter, mini.statusline,
-  roslyn.nvim, Dracula. LSP for C# (Roslyn) and Go (gopls, with format and import organizing on save), built-in
-  completion with auto-trigger. Markdown opens in a wrapped, spell-checked read mode; `<leader>m` toggles it.
+  roslyn.nvim, nvim-lspconfig, Dracula. Language servers for C# (Roslyn), Go, Lua, shell, JSON, YAML, TOML,
+  Python (pyright + ruff), TypeScript/JavaScript, HTML and CSS, all installed by `mise install`; treesitter
+  parsers for the same set. Every buffer with a server that can format is formatted on save (Roslyn follows
+  `.editorconfig`, gopls also organizes imports); `:AutoFormat` toggles that. Built-in completion with
+  auto-trigger. Markdown opens in a wrapped, spell-checked read mode; `<leader>m` toggles it.
   Space is the leader; `<leader>fk` searches every keymap by description, and which-key shows the rest.
 
 ## nvim + Claude Code in one tmux window

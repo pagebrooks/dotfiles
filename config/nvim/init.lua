@@ -38,6 +38,7 @@ vim.pack.add({
     { src = "https://github.com/folke/which-key.nvim" }, -- popup of available keys after a prefix
     { src = "https://github.com/lewis6991/gitsigns.nvim" }, -- git gutter, hunk navigation, stage/reset per hunk
     { src = "https://github.com/seblyng/roslyn.nvim" }, -- C#: drives the Roslyn language server (same one VS Code uses)
+    { src = "https://github.com/neovim/nvim-lspconfig" }, -- server definitions (cmd, filetypes, root markers) for vim.lsp.enable
     { src = "https://github.com/christoomey/vim-tmux-navigator" }, -- <C-h/j/k/l> across nvim splits and tmux panes
     -- Color Schemes
     { src = "https://github.com/vague-theme/vague.nvim" },
@@ -51,8 +52,17 @@ vim.opt.showmode = false -- the statusline shows the mode; drop the -- INSERT --
 vim.opt.laststatus = 3 -- one global statusline instead of one per split
 
 local nvimts = require("nvim-treesitter")
--- WARN: neovim expects some of these to be installed
-nvimts.install({ "c", "c_sharp", "go", "gomod", "gosum", "gowork", "lua", "markdown", "markdown_inline", "query", "vim", "vimdoc", "comment", "yaml" })
+-- WARN: neovim expects some of these to be installed (c, lua, markdown, query, vim, vimdoc); the rest match
+-- the language servers enabled below plus the file types that turn up in ~/projects.
+-- Not listed: jsonc (the json parser covers it, see below) and gitcommit (its generated parser takes the C
+-- compiler many minutes at -O2 on every machine; not worth it for commit messages).
+nvimts.install({
+    "c", "lua", "markdown", "markdown_inline", "query", "vim", "vimdoc", "comment",
+    "c_sharp", "go", "gomod", "gosum", "gowork",
+    "bash", "json", "yaml", "toml", "python", "javascript", "typescript", "tsx", "html", "css",
+    "dockerfile", "git_rebase", "diff", "regex",
+})
+vim.treesitter.language.register("json", "jsonc") -- tsconfig.json, settings.json and friends
 
 -- nvim-treesitter (main) only installs parsers; highlighting and indentation are opt-in per buffer.
 vim.api.nvim_create_autocmd("FileType", {
@@ -228,12 +238,10 @@ vim.lsp.config("roslyn", {
     },
 })
 
--- Go via gopls (installed with `go install`, exposed on PATH by mise shims). gopls formats and
--- organizes imports itself, and runs gofumpt and staticcheck internally when told to.
-vim.lsp.config("gopls", {
-    cmd = { "gopls" },
-    filetypes = { "go", "gomod", "gowork", "gotmpl" },
-    root_markers = { "go.work", "go.mod", ".git" },
+-- Every other server comes from nvim-lspconfig, which since 0.11 is only a set of definitions (cmd, filetypes,
+-- root markers) that vim.lsp.config() merges with the settings below. The binaries come from mise
+-- (config/mise/config.toml): `mise install` puts them on PATH through the shims, on either machine.
+vim.lsp.config("gopls", { -- formats and organizes imports itself; gofumpt and staticcheck run inside it
     settings = {
         gopls = {
             gofumpt = true, -- stricter gofmt
@@ -244,22 +252,66 @@ vim.lsp.config("gopls", {
         },
     },
 })
-vim.lsp.enable("gopls")
-
--- Go: format and organize imports on save, like the VS Code Go extension does.
-vim.api.nvim_create_autocmd("BufWritePre", {
-    group = vim.api.nvim_create_augroup("go-format", { clear = true }),
-    pattern = "*.go",
-    callback = function(args)
-        local client = vim.lsp.get_clients({ bufnr = args.buf, name = "gopls" })[1]
-        if not client then return end
-        local params = vim.lsp.util.make_range_params(0, client.offset_encoding)
-        params.context = { only = { "source.organizeImports" }, diagnostics = {} }
-        local res = client:request_sync("textDocument/codeAction", params, 2000, args.buf)
-        for _, action in ipairs(res and res.result or {}) do
-            if action.edit then vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding) end
+vim.lsp.config("lua_ls", { -- knows nvim's own API, so editing this config gets completion and hover
+    settings = {
+        Lua = {
+            runtime = { version = "LuaJIT" },
+            workspace = { checkThirdParty = false, library = { vim.env.VIMRUNTIME, "${3rd}/luv/library" } },
+        },
+    },
+})
+vim.lsp.config("ts_ls", {
+    -- typescript-language-server needs the `typescript` package next to it; mise installs the two separately,
+    -- so point the server at mise's copy (a project's own node_modules/typescript still wins when present).
+    before_init = function(params)
+        -- `mise which tsc` -> .../node_modules/.bin/tsc; tsserver.js lives two levels up in node_modules/typescript/lib
+        local res = vim.system({ "mise", "which", "tsc" }, { text = true }):wait()
+        if res.code == 0 and res.stdout ~= "" then
+            local lib = vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(vim.trim(res.stdout))), "typescript", "lib")
+            if vim.uv.fs_stat(lib) then
+                params.initializationOptions = params.initializationOptions or {}
+                params.initializationOptions.tsserver = { path = lib }
+            end
         end
-        vim.lsp.buf.format({ bufnr = args.buf, id = client.id, timeout_ms = 2000 })
+    end,
+})
+vim.lsp.enable({
+    "gopls",
+    "lua_ls",
+    "bashls", -- diagnostics through shellcheck, formatting through shfmt
+    "jsonls", "html", "cssls", -- vscode-langservers-extracted
+    "yamlls",
+    "taplo", -- toml
+    "pyright", "ruff", -- types and navigation from pyright; lint, fixes and formatting from ruff
+    "ts_ls",
+})
+
+-- === Format on save ===
+-- Any attached server that can format does so on write: Roslyn follows .editorconfig (what `dotnet format`
+-- applies), gopls organizes imports first, bashls formats with shfmt, ruff formats Python. :AutoFormat or
+-- <leader>lF toggles it for the session; vim.b.autoformat = false turns it off for one buffer.
+vim.g.autoformat = true
+vim.api.nvim_create_user_command("AutoFormat", function()
+    vim.g.autoformat = not vim.g.autoformat
+    vim.notify("format on save " .. (vim.g.autoformat and "on" or "off"), vim.log.levels.INFO)
+end, { desc = "Toggle format on save" })
+map("n", "<leader>lF", "<cmd>AutoFormat<CR>", { desc = "Toggle format on save" })
+vim.api.nvim_create_autocmd("BufWritePre", {
+    group = vim.api.nvim_create_augroup("format-on-save", { clear = true }),
+    callback = function(args)
+        if not vim.g.autoformat or vim.b[args.buf].autoformat == false then return end
+        local gopls = vim.lsp.get_clients({ bufnr = args.buf, name = "gopls" })[1]
+        if gopls then
+            local params = vim.lsp.util.make_range_params(0, gopls.offset_encoding)
+            params.context = { only = { "source.organizeImports" }, diagnostics = {} }
+            local res = gopls:request_sync("textDocument/codeAction", params, 2000, args.buf)
+            for _, action in ipairs(res and res.result or {}) do
+                if action.edit then vim.lsp.util.apply_workspace_edit(action.edit, gopls.offset_encoding) end
+            end
+        end
+        if #vim.lsp.get_clients({ bufnr = args.buf, method = "textDocument/formatting" }) > 0 then
+            vim.lsp.buf.format({ bufnr = args.buf, timeout_ms = 2000 })
+        end
     end,
 })
 
@@ -271,6 +323,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
     callback = function(args)
         local client = assert(vim.lsp.get_client_by_id(args.data.client_id))
         local bufnr = args.buf
+        if client.name == "ruff" then client.server_capabilities.hoverProvider = false end -- pyright owns hover
         local function bmap(mode, lhs, rhs, desc)
             vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, desc = desc })
         end
