@@ -39,7 +39,7 @@ link config/git/message      "$HOME/.config/git/message" # commit.template: Conv
 link config/mise/config.toml "$HOME/.config/mise/config.toml"
 link config/claude/rules/personal.md "$HOME/.claude/rules/personal.md" # Claude Code loads ~/.claude/rules/*.md next to ~/.claude/CLAUDE.md
 link config/claude/statusline.sh     "$HOME/.claude/statusline.sh"      # settings.json statusLine runs it
-link config/claude/hooks             "$HOME/.claude/hooks"              # settings.json PostToolUse hook: nvim follows Claude
+link config/claude/hooks             "$HOME/.claude/hooks"              # settings.json hooks, wired below
 # one link per skill: ~/.claude/skills also holds skills that are not from this repo (e.g. synced/)
 for skill in "$dotfiles"/config/claude/skills/*/; do
     skill=$(basename "$skill")
@@ -52,47 +52,77 @@ for cmd in "$dotfiles"/bin/*; do
 done
 
 # ~/.claude/settings.json stays a per-machine file because Claude Code rewrites it (/config, /model);
-# only the statusLine key, the nvim-follow hook and the fc permission are set from here. cat > keeps the file's permissions.
+# only the statusLine key, the hooks below and the permission rules are set from here, each once.
+# cat > keeps the file's permissions.
 settings="$HOME/.claude/settings.json"
 statusline_cmd='~/.claude/statusline.sh'
-hook_cmd='~/.claude/hooks/nvim-follow.sh'
-hook_matcher='EnterWorktree|ExitWorktree|Edit|Write|MultiEdit|NotebookEdit'
-fc_rule='Bash(fc get:*)'
+edits='Edit|Write|MultiEdit'
+
+set_json() { # set_json <jq filter> [jq args...]: rewrite $settings through the filter
+    local tmp filter=$1
+    shift
+    tmp=$(mktemp)
+    jq "$@" "$filter" "$settings" > "$tmp"
+    cat "$tmp" > "$settings"
+    rm -f "$tmp"
+}
+
+add_hook() { # add_hook <event> <matcher or ''> <script in ~/.claude/hooks> <async|sync> [timeout seconds]
+    local event=$1 matcher=$2 cmd="~/.claude/hooks/$3" mode=$4 timeout=${5:-0}
+    # added once; any other hooks already in the file are left alone
+    if [ "$(jq -r --arg e "$event" --arg cmd "$cmd" '[.hooks[$e][]?.hooks[]? | select(.command == $cmd)] | length' "$settings")" != "0" ]; then
+        echo "ok      $event hook $3 in $settings"
+        return
+    fi
+    set_json '.hooks[$e] = ((.hooks[$e] // []) + [
+            (if $m == "" then {} else { matcher: $m } end) + { hooks: [
+                { type: "command", command: $cmd }
+                + (if $mode == "async" then { async: true } else {} end)
+                + (if $t > 0 then { timeout: $t } else {} end) ] } ])' \
+        --arg e "$event" --arg m "$matcher" --arg cmd "$cmd" --arg mode "$mode" --argjson t "$timeout"
+    echo "set     $event hook in $settings -> $cmd"
+}
+
+add_rule() { # add_rule <allow|deny> <rule>
+    if [ "$(jq -r --arg l "$1" --arg r "$2" '[.permissions[$l][]? | select(. == $r)] | length' "$settings")" != "0" ]; then
+        echo "ok      $1 $2 in $settings"
+        return
+    fi
+    set_json '.permissions[$l] = ((.permissions[$l] // []) + [$r])' --arg l "$1" --arg r "$2"
+    echo "set     permissions.$1 $2 in $settings"
+}
+
 if ! command -v jq >/dev/null; then
-    echo "note: jq missing (install/deps.sh); set statusLine, the PostToolUse hook and $fc_rule in $settings by hand"
+    echo "note: jq missing (install/deps.sh); set statusLine, the hooks and the permission rules in $settings by hand"
 else
     [ -f "$settings" ] || echo '{}' > "$settings"
     if [ "$(jq -r '.statusLine.command // empty' "$settings")" = "$statusline_cmd" ]; then
         echo "ok      statusLine in $settings"
     else
-        tmp=$(mktemp)
-        jq --arg cmd "$statusline_cmd" '.statusLine = { type: "command", command: $cmd }' "$settings" > "$tmp"
-        cat "$tmp" > "$settings"
-        rm -f "$tmp"
+        set_json '.statusLine = { type: "command", command: $cmd }' --arg cmd "$statusline_cmd"
         echo "set     statusLine in $settings -> $statusline_cmd"
     fi
-    # added once; any other hooks already in the file are left alone
-    if [ "$(jq -r --arg cmd "$hook_cmd" '[.hooks.PostToolUse[]?.hooks[]? | select(.command == $cmd)] | length' "$settings")" != "0" ]; then
-        echo "ok      nvim-follow hook in $settings"
-    else
-        tmp=$(mktemp)
-        jq --arg cmd "$hook_cmd" --arg m "$hook_matcher" \
-            '.hooks.PostToolUse = ((.hooks.PostToolUse // []) + [{ matcher: $m, hooks: [{ type: "command", command: $cmd, async: true }] }])' \
-            "$settings" > "$tmp"
-        cat "$tmp" > "$settings"
-        rm -f "$tmp"
-        echo "set     nvim-follow hook in $settings -> $hook_cmd"
-    fi
+
+    # nvim follows Claude into worktrees and reloads the files it edits
+    add_hook PostToolUse "EnterWorktree|ExitWorktree|$edits|NotebookEdit" nvim-follow.sh async
+    # the tmux status bar names the Claude sessions waiting for me: marked when one asks or finishes,
+    # cleared when it is working again
+    for event in Notification Stop UserPromptSubmit PreToolUse PostToolUse SessionEnd; do
+        add_hook "$event" '' waiting.sh async
+    done
+    # lint findings (shellcheck) on a script Claude edited go straight back to Claude (sync: it has to see them)
+    add_hook PostToolUse "$edits" shellcheck-edit.sh sync 40
+    # dotnet format once per turn, on the .cs files Claude edited in it
+    add_hook PostToolUse "$edits" dotnet-format.sh async
+    add_hook Stop '' dotnet-format.sh sync 300
+
     # Freedcamp reads (bin/fc) run without a prompt; fc post/delete still ask, so every write is approved
-    if [ "$(jq -r --arg r "$fc_rule" '[.permissions.allow[]? | select(. == $r)] | length' "$settings")" != "0" ]; then
-        echo "ok      $fc_rule in $settings"
-    else
-        tmp=$(mktemp)
-        jq --arg r "$fc_rule" '.permissions.allow = ((.permissions.allow // []) + [$r])' "$settings" > "$tmp"
-        cat "$tmp" > "$settings"
-        rm -f "$tmp"
-        echo "set     permissions.allow $fc_rule in $settings"
-    fi
+    add_rule allow 'Bash(fc get:*)'
+    # Claude has no business reading the keyring or the password store: commands like fc fetch their own
+    # secret. This stops the plain command, not a determined one (sh -c, a script): a guard, not a wall.
+    add_rule deny 'Bash(secret-tool lookup:*)'
+    add_rule deny 'Bash(secret-tool search:*)'
+    add_rule deny 'Bash(pass show:*)'
 fi
 
 [ -f "$HOME/.bashrc.local" ] || echo "note: no ~/.bashrc.local; create it for secrets and machine-specific settings"

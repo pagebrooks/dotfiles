@@ -48,7 +48,7 @@ Per-machine files, never committed:
 - `~/.claude/CLAUDE.md` — machine-specific Claude Code instructions (e.g. work stack and branch model); the shared
   ones are `config/claude/rules/personal.md`
 - `~/.claude/settings.json` — Claude Code rewrites it, so it stays per-machine; `link.sh` only sets its `statusLine`
-  and adds the nvim-follow PostToolUse hook and the `Bash(fc get:*)` permission, each once
+  and adds the hooks in `config/claude/hooks/` and a few permission rules (below), each once
 - `CLAUDE.local.md` in a project — instructions for Claude that are mine alone (e.g. that project's Freedcamp
   board IDs), kept out of public repos by `config/git/ignore`
 
@@ -69,7 +69,8 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   panes and nvim splits alike (vim-tmux-navigator); the key goes to the program instead when there is no pane
   in that direction, and `Ctrl+j`/`Ctrl+k` always reach Claude Code's input. `prefix Ctrl+l` sends a real
   Ctrl+L. The status bar shows the active pane's path and branch (orange when the tree is dirty), battery
-  on laptops, date and the weather. `prefix f` opens the project picker: a popup listing every directory
+  on laptops, date and the weather, and names the Claude sessions waiting for you in other windows (below).
+  `prefix f` opens the project picker: a popup listing every directory
   under `~/projects` and every Claude worktree inside them. Picking one cds the current pane's shell into it.
   Directories with uncommitted files are marked with an orange `●` and their count; `Ctrl+D` shows only those.
 - **wezterm**: Dracula, OpenMono Nerd with JetBrains Mono fallback, F11 fullscreen, Shift+Enter inserts a
@@ -102,6 +103,26 @@ window and calls into `config/nvim/lua/claude.lua`:
 
 Without tmux, or with no nvim in the window, the hook does nothing. After `link.sh` adds the hook, Claude Code
 picks it up through its settings file watcher; nvim needs a restart to load `lua/claude.lua`.
+
+## Claude Code hooks and permissions
+
+`link.sh` wires the scripts in `config/claude/hooks/` into `~/.claude/settings.json`:
+
+- **`waiting.sh`**: marks the tmux pane when Claude asks for a permission or an answer, or finishes its turn,
+  and clears the mark when it is working again. `config/tmux/claude-waiting.sh` turns the marks into a chip at
+  the left of the status bar's right side, in every window but the one the session is in: pink `? name` for a
+  question, cyan `✓ name` for a finished turn, where the name is the repo (or `repo/worktree`). A permission
+  prompt shows after about six seconds, which is when Claude Code sends its notification.
+- **`shellcheck-edit.sh`**: after Claude edits a shell script (`.sh`, `.bash`, or a sh/bash shebang), runs
+  shellcheck on it and hands any findings back to Claude, which fixes them in the same turn.
+- **`dotnet-format.sh`**: notes the `.cs` files Claude edits and, when its turn ends, runs `dotnet format` on
+  just those, per solution (or project where there is no solution). Once per turn, not per edit, because every
+  run loads the workspace. A failure goes back to Claude once; where `dotnet` does not resolve it does nothing.
+- **`nvim-follow.sh`**: see the section above.
+
+Permission rules: `Bash(fc get:*)` is allowed (below), and `secret-tool lookup`, `secret-tool search` and
+`pass show` are denied, so Claude does not read the keyring or the password store itself. The deny rules match
+the command as typed; they stop an accident, not a script written to get around them.
 
 ## Freedcamp from Claude Code
 

@@ -58,6 +58,11 @@ does not say: the rules for changing things here, and the traps already fallen i
   an argument.
 - **Claude Code hooks**: stdin `cwd` is the worktree root after `EnterWorktree`; hooks inherit `TMUX` and
   `TMUX_PANE`; hook changes in `settings.json` are picked up without a restart.
+  Hooks matched for one event run in parallel. A `UserPromptSubmit` hook's stdout is added to Claude's
+  context, so `waiting.sh` prints nothing. The `permission_prompt` notification comes about six seconds
+  after the prompt. To test a hook, pipe it a payload (`{"hook_event_name": ..., "tool_input": ...}`), with
+  `TMUX` and `TMUX_PANE` pointing at a private server; target its sessions as `-t name:`, since a bare
+  name can match a window instead.
 - **Status-bar and picker scripts call git with `--no-optional-locks`**, so they never take the index lock
   of a repo nvim or Claude is working in.
 - **Tailscale and the NAS**: with accepted routes, Linux sends home-network traffic through the subnet
