@@ -30,7 +30,9 @@ lockfile revisions and nvim-treesitter builds the parsers.
 - `home/<name>` → `~/.<name>`: `bashrc`, `inputrc`, `gitconfig`, `tmux.conf`, `wezterm.lua`
 - `config/<dir>` → `~/.config/<dir>`: `nvim/` (whole dir, so vim.pack keeps the lockfile in the repo),
   `tmux/` (status bar scripts), `git/ignore`, `mise/config.toml`
-- `config/claude/` → `~/.claude/`: `rules/personal.md`, `statusline.sh`, `hooks/`
+- `config/claude/` → `~/.claude/`: `rules/personal.md`, `statusline.sh`, `hooks/`, and each directory in
+  `skills/` (one link per skill, so skills from elsewhere can sit beside them)
+- `bin/<cmd>` → `~/.local/bin/<cmd>`: small commands of my own, e.g. `fc`
 - `backup/`: the scripts and systemd units of the opt-in backup. `link.sh` links none of it; only
   `install/backup.sh` does, on the machines where you run it.
 - `install/`: one script per tool that is not in Debian's packages. `link.sh` is the only script a new machine
@@ -38,14 +40,17 @@ lockfile revisions and nvim-treesitter builds the parsers.
 
 Per-machine files, never committed:
 
-- `~/.bashrc.local` — secrets and local env; sourced at the end of bashrc
+- `~/.bashrc.local` — local env; sourced at the end of bashrc. Not for API keys: every process started from the
+  shell inherits what it exports, Claude Code and everything it runs included. Keys go in the keyring (below).
 - `~/.config/restic-backup.env` — where this machine backs up to (NAS address, export, repository path);
   written by `install/backup.sh`. The repository password is in `~/.config/restic/password`, mode 600
 - `~/.gitconfig.local` — `[user] email`, `signingkey`, `[credential]` helpers; included at the end of gitconfig
 - `~/.claude/CLAUDE.md` — machine-specific Claude Code instructions (e.g. work stack and branch model); the shared
   ones are `config/claude/rules/personal.md`
 - `~/.claude/settings.json` — Claude Code rewrites it, so it stays per-machine; `link.sh` only sets its `statusLine`
-  and adds the nvim-follow PostToolUse hook, each once
+  and adds the nvim-follow PostToolUse hook and the `Bash(fc get:*)` permission, each once
+- `CLAUDE.local.md` in a project — instructions for Claude that are mine alone (e.g. that project's Freedcamp
+  board IDs), kept out of public repos by `config/git/ignore`
 
 Claude Code creates its worktrees for this repo under `.claude/worktrees/`, which git does not track.
 
@@ -95,6 +100,24 @@ window and calls into `config/nvim/lua/claude.lua`:
 
 Without tmux, or with no nvim in the window, the hook does nothing. After `link.sh` adds the hook, Claude Code
 picks it up through its settings file watcher; nvim needs a restart to load `lua/claude.lua`.
+
+## Freedcamp from Claude Code
+
+`fc` (in `bin/`) calls the Freedcamp API with a secured key: `fc get /tasks/<id>`, `fc post /tasks '<json>'`,
+`fc delete PATH`. It reads the key and secret from the GNOME keyring (or `pass` where there is none) on each call
+and signs the request itself, so the key is never in an environment variable, a command line or Claude's
+transcript. The `freedcamp` skill (`config/claude/skills/`) tells Claude how to use it and the API's quirks;
+each project's `CLAUDE.local.md` names its board. `fc get` runs without a prompt, `fc post` and `fc delete` ask.
+
+Store the key once per machine (`secret-tool` is in `libsecret-tools`, which `deps.sh` installs; it prompts for
+the value, so nothing lands in shell history):
+
+```sh
+secret-tool store --label='Freedcamp API key' service freedcamp kind api_key
+secret-tool store --label='Freedcamp API secret' service freedcamp kind api_secret
+```
+
+On WSL, with no keyring, use `pass insert freedcamp/api_key` and `pass insert freedcamp/api_secret` instead.
 
 ## Backups
 

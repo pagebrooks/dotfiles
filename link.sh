@@ -40,15 +40,26 @@ link config/mise/config.toml "$HOME/.config/mise/config.toml"
 link config/claude/rules/personal.md "$HOME/.claude/rules/personal.md" # Claude Code loads ~/.claude/rules/*.md next to ~/.claude/CLAUDE.md
 link config/claude/statusline.sh     "$HOME/.claude/statusline.sh"      # settings.json statusLine runs it
 link config/claude/hooks             "$HOME/.claude/hooks"              # settings.json PostToolUse hook: nvim follows Claude
+# one link per skill: ~/.claude/skills also holds skills that are not from this repo (e.g. synced/)
+for skill in "$dotfiles"/config/claude/skills/*/; do
+    skill=$(basename "$skill")
+    link "config/claude/skills/$skill" "$HOME/.claude/skills/$skill"
+done
+# bin/ -> ~/.local/bin, one link per command, next to the tools the install scripts put there
+for cmd in "$dotfiles"/bin/*; do
+    [ -f "$cmd" ] && [ -x "$cmd" ] || continue # commands only, not e.g. a stray __pycache__
+    link "bin/$(basename "$cmd")" "$HOME/.local/bin/$(basename "$cmd")"
+done
 
 # ~/.claude/settings.json stays a per-machine file because Claude Code rewrites it (/config, /model);
-# only the statusLine key and the nvim-follow hook are set from here. cat > keeps the file's permissions.
+# only the statusLine key, the nvim-follow hook and the fc permission are set from here. cat > keeps the file's permissions.
 settings="$HOME/.claude/settings.json"
 statusline_cmd='~/.claude/statusline.sh'
 hook_cmd='~/.claude/hooks/nvim-follow.sh'
 hook_matcher='EnterWorktree|ExitWorktree|Edit|Write|MultiEdit|NotebookEdit'
+fc_rule='Bash(fc get:*)'
 if ! command -v jq >/dev/null; then
-    echo "note: jq missing (install/deps.sh); set statusLine and the PostToolUse hook in $settings by hand"
+    echo "note: jq missing (install/deps.sh); set statusLine, the PostToolUse hook and $fc_rule in $settings by hand"
 else
     [ -f "$settings" ] || echo '{}' > "$settings"
     if [ "$(jq -r '.statusLine.command // empty' "$settings")" = "$statusline_cmd" ]; then
@@ -71,6 +82,16 @@ else
         cat "$tmp" > "$settings"
         rm -f "$tmp"
         echo "set     nvim-follow hook in $settings -> $hook_cmd"
+    fi
+    # Freedcamp reads (bin/fc) run without a prompt; fc post/delete still ask, so every write is approved
+    if [ "$(jq -r --arg r "$fc_rule" '[.permissions.allow[]? | select(. == $r)] | length' "$settings")" != "0" ]; then
+        echo "ok      $fc_rule in $settings"
+    else
+        tmp=$(mktemp)
+        jq --arg r "$fc_rule" '.permissions.allow = ((.permissions.allow // []) + [$r])' "$settings" > "$tmp"
+        cat "$tmp" > "$settings"
+        rm -f "$tmp"
+        echo "set     permissions.allow $fc_rule in $settings"
     fi
 fi
 
