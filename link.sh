@@ -125,5 +125,16 @@ else
     add_rule deny 'Bash(pass show:*)'
 fi
 
+# this repo is public: its pre-commit hook (.pre-commit-config.yaml) scans staged changes with gitleaks.
+# --allow-missing-config: a worktree on a branch from before the config existed can still commit.
+# Not from a worktree: its hooks directory is the main checkout's.
+if [ "$(git -C "$dotfiles" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$dotfiles" rev-parse --git-common-dir 2>/dev/null)" ]; then
+    echo "skip    pre-commit hook ($dotfiles is a worktree)"
+elif command -v pre-commit >/dev/null; then
+    (cd "$dotfiles" && pre-commit install --allow-missing-config >/dev/null) && echo "ok      pre-commit hook in $dotfiles"
+else
+    echo "note: pre-commit missing (uv tool install pre-commit); commits here are not scanned for secrets"
+fi
+
 [ -f "$HOME/.bashrc.local" ] || echo "note: no ~/.bashrc.local; create it for secrets and machine-specific settings"
 [ -f "$HOME/.gitconfig.local" ] || echo "note: no ~/.gitconfig.local; create it with [user] email + signingkey and [credential] helpers"

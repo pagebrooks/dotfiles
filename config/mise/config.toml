@@ -18,3 +18,6 @@ shfmt = "latest"      # bash-language-server formats with it
 "npm:pyright" = "latest" # python types, hover, definitions
 ruff = "latest"          # python lint and formatting
 taplo = "latest"         # toml
+
+# the pre-commit hook of this repo (.pre-commit-config.yaml) scans staged changes for secrets with it
+gitleaks = "latest"
