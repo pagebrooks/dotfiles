@@ -19,6 +19,7 @@ install/wezterm.sh         # optional: wezterm from its apt repo (not on WSL)
 install/wezterm-windows.sh # WSL: point wezterm on Windows at home/wezterm.lua (run from this checkout)
 install/openmono.sh        # OpenMono Nerd font for wezterm; on WSL it installs into Windows for your user
 install/claude-code.sh     # optional: Claude Code
+install/backup.sh          # opt-in, per machine: weekly restic backup of $HOME to a NAS (see Backups)
 ```
 
 Then open a new terminal (bashrc execs tmux) and start nvim once; `vim.pack` clones the plugins at the
@@ -30,12 +31,16 @@ lockfile revisions and nvim-treesitter builds the parsers.
 - `config/<dir>` → `~/.config/<dir>`: `nvim/` (whole dir, so vim.pack keeps the lockfile in the repo),
   `tmux/` (status bar scripts), `git/ignore`, `mise/config.toml`
 - `config/claude/` → `~/.claude/`: `rules/personal.md`, `statusline.sh`, `hooks/`
+- `backup/`: the scripts and systemd units of the opt-in backup. `link.sh` links none of it; only
+  `install/backup.sh` does, on the machines where you run it.
 - `install/`: one script per tool that is not in Debian's packages. `link.sh` is the only script a new machine
   needs after the installs; it is safe to re-run.
 
 Per-machine files, never committed:
 
 - `~/.bashrc.local` — secrets and local env; sourced at the end of bashrc
+- `~/.config/restic-backup.env` — where this machine backs up to (NAS address, export, repository path);
+  written by `install/backup.sh`. The repository password is in `~/.config/restic/password`, mode 600
 - `~/.gitconfig.local` — `[user] email`, `signingkey`, `[credential]` helpers; included at the end of gitconfig
 - `~/.claude/CLAUDE.md` — machine-specific Claude Code instructions (e.g. work stack and branch model); the shared
   ones are `config/claude/rules/personal.md`
@@ -88,6 +93,38 @@ window and calls into `config/nvim/lua/claude.lua`:
 
 Without tmux, or with no nvim in the window, the hook does nothing. After `link.sh` adds the hook, Claude Code
 picks it up through its settings file watcher; nvim needs a restart to load `lua/claude.lua`.
+
+## Backups
+
+Opt-in: a machine backs up only after you run `install/backup.sh` on it. That script asks once for the NAS
+address, NFS export and repository path, then sets up everything a fresh install lacks: `restic` and
+`nfs-common`, an automount line in `/etc/fstab`, the scripts in `~/.local/bin`, and a systemd user timer.
+`install/backup.sh --dry-run` prints what it would do and changes nothing.
+
+- **When**: Fridays around 09:00, or at the next login if the machine was off (`restic-backup.timer`).
+- **What**: `$HOME` minus caches, `node_modules`, containers and disk images; 52 weekly snapshots are kept.
+- **If it fails**: a desktop notification that stays until dismissed, with the date of the last good backup.
+  The script opens the repository before it starts and exits non-zero when it cannot, so a NAS that is off
+  or unreachable is a failure, not a silent skip.
+- **Check**: `backup-status.sh` shows the timer, the last run, the snapshots and the end of the log
+  (`~/.local/share/restic/backup.log`). `restic-backup.sh --dry-run` tries a run without writing anything.
+
+Tailscale: with accepted routes, Tailscale on Linux sends traffic for the home network through its subnet
+router even when the machine is on that network, and the NAS then refuses the NFS mount because the request
+no longer comes from this machine's address. Give `install/backup.sh` the home network (e.g. `192.168.1.0/24`)
+and it installs `lan-before-tailscale.service`, one routing rule that prefers the local network when it is
+there and leaves Tailscale in charge when it is not.
+
+Restore, from any machine that can mount the share and has the password file:
+
+```sh
+export RESTIC_REPOSITORY=/mnt/nas-backups/backups/<host>/restic-repo RESTIC_PASSWORD_FILE=~/.config/restic/password
+restic snapshots                                       # what is there
+restic restore latest --target /tmp/restore --include /home/page/projects/dotfiles/README.md
+```
+
+The password file is inside the backup it unlocks, so the backup cannot give it back: keep a copy of the
+password somewhere that is not this machine.
 
 ## WSL
 
