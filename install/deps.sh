@@ -8,9 +8,11 @@ mkdir -p "$bin"
 export PATH="$bin:$PATH" # fd, bat, mise land here; a fresh shell may not have it yet
 on_wsl=${WSL_DISTRO_NAME:-}
 
-pkgs=(git curl ca-certificates build-essential unzip ripgrep fd-find bat tmux gh jq htop bc)
+pkgs=(git curl ca-certificates build-essential unzip ripgrep fd-find bat tmux gh jq htop bc python3)
 if [ -n "$on_wsl" ]; then
     pkgs+=(wslu) # wslview: open URLs in the Windows browser
+else
+    pkgs+=(libsecret-tools) # secret-tool: bin/fc reads the Freedcamp key from the GNOME keyring
 fi
 sudo apt-get update -q
 sudo apt-get install -y -q "${pkgs[@]}"

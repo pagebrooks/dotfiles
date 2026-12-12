@@ -1,0 +1,125 @@
+#!/usr/bin/env -S python3 -I
+"""fc: call the Freedcamp REST API with a secured API key kept in the keyring.
+
+usage:
+  fc get PATH          fc get /tasks/123   fc get '/tasks?project_id=123&limit=200'
+  fc post PATH [JSON]  JSON from the argument or stdin, sent as the form field data=<json>
+  fc delete PATH
+
+PATH is relative to https://freedcamp.com/api/v1. Prints the JSON response; on an error prints
+Freedcamp's message to stderr and exits 1.
+
+The key and secret are looked up on every call and never read from the environment:
+  secret-tool lookup service freedcamp kind api_key   (and kind api_secret)   GNOME keyring
+  pass show freedcamp/api_key                         (and freedcamp/api_secret)   elsewhere
+Store them once with:
+  secret-tool store --label='Freedcamp API key' service freedcamp kind api_key
+  secret-tool store --label='Freedcamp API secret' service freedcamp kind api_secret
+
+Python rather than curl + openssl so the secret never appears in a process's argv, where any
+process on the machine can read it; the key travels in the request, as Freedcamp requires.
+"""
+import hashlib
+import hmac
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://freedcamp.com/api/v1"
+KINDS = ("api_key", "api_secret")
+
+
+def die(msg):
+    print(f"fc: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def lookup(kind):
+    """The secret's value, or None when no store has it."""
+    if shutil.which("secret-tool") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        r = subprocess.run(["secret-tool", "lookup", "service", "freedcamp", "kind", kind],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    if shutil.which("pass"):
+        r = subprocess.run(["pass", "show", f"freedcamp/{kind}"], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.splitlines()[0].strip()  # pass convention: the secret is the first line
+    return None
+
+
+def credentials():
+    key, secret = (lookup(k) for k in KINDS)
+    if not key or not secret:
+        die("no Freedcamp credentials in the keyring or pass; store them with:\n"
+            "  secret-tool store --label='Freedcamp API key' service freedcamp kind api_key\n"
+            "  secret-tool store --label='Freedcamp API secret' service freedcamp kind api_secret")
+    return key, secret
+
+
+def signed_url(path, key, secret):
+    if not path.startswith("/"):
+        path = "/" + path
+    parts = urllib.parse.urlsplit(BASE + path)
+    ts = str(int(time.time()))
+    digest = hmac.new(secret.encode(), (key + ts).encode(), hashlib.sha1).hexdigest()
+    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    query += [("api_key", key), ("timestamp", ts), ("hash", digest)]
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+
+
+def call(method, path, payload=None):
+    key, secret = credentials()
+    body = None
+    headers = {"User-Agent": "fc", "Accept": "application/json"}
+    if payload is not None:
+        body = urllib.parse.urlencode({"data": payload}).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(signed_url(path, key, secret), data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            text = resp.read().decode()
+    except urllib.error.HTTPError as e:  # its str() has no URL, so the key is not printed
+        text = e.read().decode(errors="replace")
+        try:
+            msg = json.loads(text).get("msg") or text
+        except (ValueError, AttributeError):
+            msg = text
+        die(f"HTTP {e.code}: {msg.strip()[:500]}")
+    except urllib.error.URLError as e:
+        die(f"request failed: {e.reason}")
+    try:
+        print(json.dumps(json.loads(text), indent=2, ensure_ascii=False))
+    except ValueError:
+        print(text)
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv and argv[0] in ("-h", "--help") else 2
+    method, path = argv[0].lower(), argv[1]
+    if method in ("get", "delete"):
+        if len(argv) != 2:
+            die(f"{method} takes only a PATH")
+        call(method.upper(), path)
+    elif method == "post":
+        payload = argv[2] if len(argv) > 2 else sys.stdin.read()
+        try:
+            json.loads(payload)
+        except ValueError as e:
+            die(f"post body is not valid JSON: {e}")
+        call("POST", path, payload)
+    else:
+        die(f"unknown method {argv[0]!r}; use get, post or delete")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

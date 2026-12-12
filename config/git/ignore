@@ -1,2 +1,4 @@
 **/.claude/settings.local.json
 **/.claude/worktrees/
+# Claude Code's personal, per-checkout instructions (e.g. Freedcamp board IDs); never shared
+CLAUDE.local.md
