@@ -1,0 +1,4 @@
+# Repo-wide shellcheck settings; CI and the Claude Code shellcheck hook both pick this up.
+# SC2016: jq programs are single-quoted on purpose, their $vars are jq's.
+# SC2088: '~/.claude/...' is written literally into settings.json for Claude Code to expand.
+disable=SC2016,SC2088

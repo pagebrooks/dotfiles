@@ -14,7 +14,7 @@ fi
 
 temp=$(curl -s --max-time 5 "wttr.in/Los+Gatos,CA?format=%t&u" 2>/dev/null)
 if [ -n "$temp" ] && echo "$temp" | grep -q 'F'; then
-  temp=$(echo "$temp" | sed 's/^+//')
+  temp=${temp#+}
   echo "$temp" > "$cache"
   cat "$cache"
 fi

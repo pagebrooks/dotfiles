@@ -1,0 +1,61 @@
+# Lint the scripts, scan the history for secrets, and run the whole bootstrap on a clean Debian 12.
+# The weekly run is for the bootstrap: it downloads from other projects, and those change under it.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the runner's own shellcheck; settings come from .shellcheckrc
+      - run: shellcheck --version
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history: the repo is public, so a secret in any commit counts
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          tar="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tar" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tar"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tar" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tar" -C "$RUNNER_TEMP" gitleaks
+      - run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .'
+
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a clean Debian 12 with this checkout in it
+        run: docker build -t dotfiles-test -f Containerfile.debian .
+      - name: Install, link twice, start nvim
+        run: docker run --rm dotfiles-test bash test/bootstrap.sh

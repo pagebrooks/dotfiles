@@ -1,8 +1,7 @@
-# Clean Debian 12 image for testing the bootstrap from scratch.
+# Clean Debian 12 image for testing the bootstrap from scratch (CI does the same):
 #   podman build -t dotfiles-test -f Containerfile.debian .
-#   podman run --rm -it dotfiles-test
-# then inside:
-#   install/deps.sh && install/nvim.sh && install/tree-sitter-cli.sh && ./link.sh && nvim --headless +qa
+#   podman run --rm dotfiles-test bash test/bootstrap.sh
+# or `podman run --rm -it dotfiles-test` for a shell to try the install scripts by hand.
 FROM debian:bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC
