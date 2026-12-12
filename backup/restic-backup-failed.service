@@ -1,0 +1,6 @@
+[Unit]
+Description=Notify that the restic backup failed
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/restic-backup-failed.sh

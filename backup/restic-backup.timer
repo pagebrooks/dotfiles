@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly restic backup
+
+[Timer]
+OnCalendar=Fri *-*-* 09:00:00
+RandomizedDelaySec=3600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

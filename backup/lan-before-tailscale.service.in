@@ -1,0 +1,17 @@
+[Unit]
+Description=Reach @SUBNET@ over the local network, not Tailscale, when on it
+Documentation=https://tailscale.com/kb/1023/troubleshooting
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Tailscale's accepted routes (table 52, priority 5270) outrank the main table, so on the home network the
+# NAS was reached through the subnet router and refused the NFS mount. suppress_prefixlength 0 ignores the
+# default route, so away from home this rule matches nothing and Tailscale still carries the traffic.
+ExecStartPre=-/usr/bin/ip rule del to @SUBNET@ priority 2500 lookup main suppress_prefixlength 0
+ExecStart=/usr/bin/ip rule add to @SUBNET@ priority 2500 lookup main suppress_prefixlength 0
+ExecStop=/usr/bin/ip rule del to @SUBNET@ priority 2500 lookup main suppress_prefixlength 0
+
+[Install]
+WantedBy=multi-user.target
