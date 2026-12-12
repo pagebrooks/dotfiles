@@ -26,3 +26,11 @@
 - Please suggest a commit message body when we are considering a commit and/or PR.
   Always use the Conventional Commits specification for the commit message suggestions.
   Always tell me which worktree you are in so that I know where to make the commit.
+- One change per worktree: one branch, one commit, one suggested message. If I ask for a
+  second, unrelated change, put it in its own worktree.
+- Besides showing the suggested message, write it to the file
+  `"$(git rev-parse --absolute-git-dir)/SUGGESTED_COMMIT"`, run from inside the worktree
+  that holds the change (plain text, subject line first, no attribution lines). I commit
+  with `git cs`, which opens that file in my editor and commits what I have staged.
+  Rewrite the file whenever the change or the message changes, and tell me to stage and
+  run `git cs` in that worktree. Never write it for a worktree whose change is not ready.

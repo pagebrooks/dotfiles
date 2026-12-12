@@ -60,7 +60,8 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   failed command, with `user@host` only over SSH; branch and dirty state are in the tmux bar instead.
   History is unlimited, timestamped, and shared across panes as you type. `cd <project>` works from anywhere
   via `CDPATH`. `EDITOR` is nvim. Aliases: `vi`/`vim`, `glol`, `myip`, `weather`, `myprofile`.
-- **git**: SSH-signed commits, `delta` as pager, `pull.rebase`, `push.autoSetupRemote`, `main` as default branch.
+- **git**: `git cs` commits with the message Claude left for that worktree (it opens in the editor first).
+  SSH-signed commits, `delta` as pager, `pull.rebase`, `push.autoSetupRemote`, `main` as default branch.
   Histogram diffs with moved code shown as moves, zdiff3 conflict markers, `--fixup` commits squashed by
   `rebase -i`, the diff shown while writing a commit message, pruned remote branches, newest branches first.
   Identity and credential helper come from `~/.gitconfig.local`.
