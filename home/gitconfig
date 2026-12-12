@@ -28,12 +28,24 @@
 	hunk-header-file-style = "#8be9fd"
 	hunk-header-line-number-style = "#f1fa8c"
 	hunk-header-decoration-style = "#6272a4" box
+	# diff.colorMoved paints moved lines bold magenta/cyan, alternating with blue/yellow between adjacent
+	# blocks; repaint them as backgrounds so syntax highlighting survives. Dracula purple = moved from,
+	# cyan = moved to: 20% into the background, 35% for the alternate block.
+	map-styles = bold purple => syntax "#463f5d", bold blue => syntax "#5c4f7a", bold cyan => syntax "#3c505e", bold yellow => syntax "#4b6d7c"
+[diff]
+	# histogram: better hunks than the default myers when code is moved or lines repeat (braces, blanks)
+	algorithm = histogram
+	# show moved blocks as moves, not a delete plus an add; re-indenting a moved block still counts
+	colorMoved = default
+	colorMovedWS = allow-indentation-change
 [gpg]
 	format = ssh
 [commit]
 	gpgsign = true
 	# Conventional Commits reminder shown in the editor; its # lines are stripped from the message
 	template = ~/.config/git/message
+	# the staged diff appears below the message in the editor (not committed) to write it against
+	verbose = true
 [init]
 	defaultBranch = main
 # Linear history: pull and merge fast-forward only; rebase feature branches onto their base.
@@ -43,16 +55,33 @@
 	ff = only
 [merge]
 	ff = only
+	# conflict markers include the common ancestor (||||||| base), so you see what both sides changed
+	conflictStyle = zdiff3
 [rebase]
 	autoStash = true
 	updateRefs = true
+	# `git commit --fixup <sha>` commits are moved and squashed into <sha> by `git rebase -i`
+	autoSquash = true
 [branch]
 	autoSetupRebase = always
+	# `git branch` lists the most recently committed branches first
+	sort = -committerdate
+[tag]
+	# v1.10.0 after v1.9.0, not before it
+	sort = version:refname
+[fetch]
+	# drop origin/* branches that were deleted on the remote (e.g. merged PRs)
+	prune = true
 [rerere]
 	enabled = true
 [push]
 	autoSetupRemote = true
 	default = current
+	# push annotated tags that point at the commits being pushed
+	followTags = true
+[help]
+	# `git stauts` -> asks "did you mean status? [y/N]"
+	autocorrect = prompt
 # Merged from this repo and the WSL work machine; all commented out until reviewed.
 # Work-only ones (ch, up, pr, repo) are in the work machine's ~/.gitconfig.local.
 [alias]

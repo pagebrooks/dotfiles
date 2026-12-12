@@ -56,6 +56,8 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   History is unlimited, timestamped, and shared across panes as you type. `cd <project>` works from anywhere
   via `CDPATH`. `EDITOR` is nvim. Aliases: `vi`/`vim`, `glol`, `myip`, `weather`, `myprofile`.
 - **git**: SSH-signed commits, `delta` as pager, `pull.rebase`, `push.autoSetupRemote`, `main` as default branch.
+  Histogram diffs with moved code shown as moves, zdiff3 conflict markers, `--fixup` commits squashed by
+  `rebase -i`, the diff shown while writing a commit message, pruned remote branches, newest branches first.
   Identity and credential helper come from `~/.gitconfig.local`.
 - **tmux**: prefix `C-a`, `|` and `-` split in the current path, vi copy mode. `Ctrl+h/j/k/l` move between
   panes and nvim splits alike (vim-tmux-navigator); the key goes to the program instead when there is no pane
