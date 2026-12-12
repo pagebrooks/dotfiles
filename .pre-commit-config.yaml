@@ -1,0 +1,10 @@
+# This repo is public. gitleaks scans what is staged and refuses the commit if it finds a key or token.
+# link.sh installs the hook (pre-commit install); gitleaks comes from config/mise/config.toml.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --verbose --no-banner
+        language: system
+        pass_filenames: false

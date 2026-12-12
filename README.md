@@ -22,6 +22,10 @@ install/claude-code.sh     # optional: Claude Code
 install/backup.sh          # opt-in, per machine: weekly restic backup of $HOME to a NAS (see Backups)
 ```
 
+`link.sh` also installs this repo's pre-commit hook when [pre-commit](https://pre-commit.com) is on the machine
+(`uv tool install pre-commit`): gitleaks scans what is staged and refuses a commit that holds a key or token,
+because the repo is public. `mise install` provides gitleaks.
+
 Then open a new terminal (bashrc execs tmux) and start nvim once; `vim.pack` clones the plugins at the
 lockfile revisions and nvim-treesitter builds the parsers.
 
