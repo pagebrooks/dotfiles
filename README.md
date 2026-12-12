@@ -48,6 +48,8 @@ Per-machine files, never committed:
   shell inherits what it exports, Claude Code and everything it runs included. Keys go in the keyring (below).
 - `~/.config/restic-backup.env` — where this machine backs up to (NAS address, export, repository path);
   written by `install/backup.sh`. The repository password is in `~/.config/restic/password`, mode 600
+- `~/.config/weather-location` — one line, the place the status bar shows the temperature for (`Town, ST`,
+  an airport code, `lat,long`); without it wttr.in goes by the machine's IP address
 - `~/.gitconfig.local` — `[user] email`, `signingkey`, `[credential]` helpers; included at the end of gitconfig
 - `~/.claude/CLAUDE.md` — machine-specific Claude Code instructions (e.g. work stack and branch model); the shared
   ones are `config/claude/rules/personal.md`
