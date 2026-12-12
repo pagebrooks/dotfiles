@@ -36,7 +36,10 @@ does not say: the rules for changing things here, and the traps already fallen i
 - **git config**: `HOME=<dir with .gitconfig -> worktree/home/gitconfig>`, since delta reads `~/.gitconfig`
   itself. `git config --global --get` does not follow `[include]` on git 2.39; use `git config --get`
   inside a repo.
-- **Bootstrap**: `Containerfile.debian` builds a clean Debian 12 to run the install scripts from scratch.
+- **Bootstrap**: `Containerfile.debian` builds a clean Debian 12 and `test/bootstrap.sh` runs the install
+  scripts, `link.sh` twice and nvim in it. CI (`.github/workflows/ci.yml`) runs that, shellcheck on every
+  `*.sh` and gitleaks on the history, so run `git ls-files -z '*.sh' | xargs -0 shellcheck` before handing
+  over. A new install script that should be covered goes into `test/bootstrap.sh`.
 
 ## Traps
 

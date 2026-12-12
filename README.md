@@ -191,5 +191,23 @@ and `powershell.exe` stay reachable, and sets `BROWSER` so links open in Windows
 
 ## Testing the bootstrap on a clean image
 
-`Containerfile.debian` builds a bare Debian 12 with a sudo user. The comment at its top gives the build, run and
-in-container commands; the whole sequence takes about three minutes and ends with every plugin and parser in place.
+`Containerfile.debian` builds a bare Debian 12 with a sudo user, and `test/bootstrap.sh` runs the install
+scripts in it, `link.sh` twice (the second run must change nothing) and a first start of nvim:
+
+```sh
+podman build -t dotfiles-test -f Containerfile.debian .
+podman run --rm dotfiles-test bash test/bootstrap.sh
+```
+
+It takes a few minutes and ends with every plugin cloned; the treesitter parsers build on a normal start of nvim.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request, on pushes to `main`, and weekly, because the bootstrap
+downloads from other projects and can break without a change here:
+
+- **shellcheck** on every `*.sh` in the repo, with the settings in `.shellcheckrc`
+- **gitleaks** over the whole history
+- **bootstrap**: the container test above
+
+Dependabot opens one grouped pull request a month for the pinned actions.
