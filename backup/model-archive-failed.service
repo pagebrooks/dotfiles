@@ -1,0 +1,6 @@
+[Unit]
+Description=Notify that the model archive failed
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/model-archive-failed.sh

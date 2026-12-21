@@ -20,6 +20,7 @@ install/wezterm-windows.sh # WSL: point wezterm on Windows at home/wezterm.lua (
 install/openmono.sh        # OpenMono Nerd font for wezterm; on WSL it installs into Windows for your user
 install/claude-code.sh     # optional: Claude Code
 install/backup.sh          # opt-in, per machine: weekly restic backup of $HOME to a NAS (see Backups)
+install/model-archive.sh   # opt-in, one machine: weekly archive of open-weight models on the NAS (see Model archive)
 ```
 
 `link.sh` also installs this repo's pre-commit hook when [pre-commit](https://pre-commit.com) is on the machine
@@ -37,8 +38,8 @@ lockfile revisions and nvim-treesitter builds the parsers.
 - `config/claude/` → `~/.claude/`: `rules/personal.md`, `statusline.sh`, `hooks/`, and each directory in
   `skills/` (one link per skill, so skills from elsewhere can sit beside them)
 - `bin/<cmd>` → `~/.local/bin/<cmd>`: small commands of my own, e.g. `fc`
-- `backup/`: the scripts and systemd units of the opt-in backup. `link.sh` links none of it; only
-  `install/backup.sh` does, on the machines where you run it.
+- `backup/`: the scripts and systemd units of the opt-in backup and model archive. `link.sh` links none of
+  it; only `install/backup.sh` and `install/model-archive.sh` do, on the machines where you run them.
 - `install/`: one script per tool that is not in Debian's packages. `link.sh` is the only script a new machine
   needs after the installs; it is safe to re-run.
 
@@ -179,6 +180,33 @@ restic restore latest --target /tmp/restore --include /home/page/projects/dotfil
 
 The password file is inside the backup it unlocks, so the backup cannot give it back: keep a copy of the
 password somewhere that is not this machine.
+
+## Model archive
+
+Opt-in, on one machine: `install/model-archive.sh` keeps the newest revision of every Hugging Face repo in
+`backup/model-archive.list` on the NAS, the full original upload (weights, tokenizer, chat template, licence,
+model card), so a model stays available if its upload is taken down or put behind a registration. It asks
+once for the archive directory (default `<NAS mount>/backups/models`), which has to be on the share
+`install/backup.sh` mounts. Needs `curl`, `jq` and `git`, nothing from Python.
+
+- **When**: Saturdays around 09:00, or at the next login if the machine was off (`model-archive.timer`);
+  a day after the restic backup, so the two never share the NAS link. Weeks with nothing new upstream
+  download nothing.
+- **Layout**: `<dir>/<org>/<model>/<revision>/` with `MANIFEST.sha256` and `SOURCE` (repo, revision,
+  licence, dates), and `<dir>/<org>/<model>/latest` pointing at it.
+- **A new revision** is built beside the old one, every file checked against the hash Hugging Face publishes,
+  and only then swapped in and the old one deleted. Files the two share are hard-linked, not downloaded
+  again. An interrupted download resumes on the next run. The share needs room for what changed, not for
+  two copies.
+- **Kept, never deleted by the job**: a repo that is gone or refused upstream (401, 403, 404, 410, 451),
+  a revision that comes back under half the archived size, and repos taken off the list. The first two
+  count as a failed run, so you hear about them.
+- **If it fails**: a desktop notification that stays until dismissed, naming the last failure. The log is
+  `~/.local/share/model-archive/archive.log`.
+- **Check**: `model-archive.sh --dry-run` lists what would be downloaded and removed;
+  `model-archive.sh --verify` re-hashes the whole archive against the manifests and downloads nothing.
+- **First run**: tiers 1 and 2 of the list are about 435 GiB. Start it by hand when the line is free:
+  `systemctl --user start model-archive.service`, then follow the log.
 
 ## WSL
 
