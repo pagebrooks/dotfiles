@@ -1,0 +1,9 @@
+[Unit]
+Description=Archive open-weight models from Hugging Face to the NAS
+OnFailure=model-archive-failed.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/model-archive.sh
+Nice=10
+IOSchedulingClass=idle

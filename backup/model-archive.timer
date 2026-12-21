@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly open-weight model archive
+
+[Timer]
+# a day after restic-backup.timer, so the two never share the NAS link
+OnCalendar=Sat *-*-* 09:00:00
+RandomizedDelaySec=3600
+Persistent=true
+
+[Install]
+WantedBy=timers.target
