@@ -185,15 +185,14 @@ password somewhere that is not this machine.
 
 Opt-in, on one machine: `install/model-archive.sh` keeps the newest revision of every Hugging Face repo in
 `backup/model-archive.list` on the NAS, the full original upload (weights, tokenizer, chat template, licence,
-model card), so a model stays available if its upload is taken down or put behind a registration. It asks
-once for the archive directory (default `<NAS mount>/backups/models`), which has to be on the share
+model card). It asks once for the archive directory (default `<NAS mount>/backups/models`), which has to be on the share
 `install/backup.sh` mounts. Needs `curl`, `jq` and `git`, nothing from Python.
 
 - **When**: Saturdays around 09:00, or at the next login if the machine was off (`model-archive.timer`);
   a day after the restic backup, so the two never share the NAS link. Weeks with nothing new upstream
   download nothing.
 - **Layout**: `<dir>/<org>/<model>/<revision>/` with `MANIFEST.sha256` and `SOURCE` (repo, revision,
-  licence, dates), and `<dir>/<org>/<model>/latest` pointing at it.
+  selection, licence, dates), and `<dir>/<org>/<model>/latest` pointing at it.
 - **A new revision** is built beside the old one, every file checked against the hash Hugging Face publishes,
   and only then swapped in and the old one deleted. Files the two share are hard-linked, not downloaded
   again. An interrupted download resumes on the next run. The share needs room for what changed, not for
@@ -205,7 +204,7 @@ once for the archive directory (default `<NAS mount>/backups/models`), which has
   `~/.local/share/model-archive/archive.log`.
 - **Check**: `model-archive.sh --dry-run` lists what would be downloaded and removed;
   `model-archive.sh --verify` re-hashes the whole archive against the manifests and downloads nothing.
-- **First run**: tiers 1 and 2 of the list are about 435 GiB. Start it by hand when the line is free:
+- **First run**: the whole list is about 527 GB. Start it by hand when the line is free:
   `systemctl --user start model-archive.service`, then follow the log.
 
 ## WSL

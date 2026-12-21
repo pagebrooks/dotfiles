@@ -14,6 +14,12 @@
 # revisions share are hard-linked, not downloaded again.
 # Losing the upstream copy is what the archive is for: a repo that is gone, refused, or comes back with less
 # than half its weight keeps the revision already archived, and the run counts as failed so it is noticed.
+#
+# A list line is a repo id, then optionally which of its files to keep, as globs on the path in the repo
+# (`*` also matches `/`): `unsloth/X-GGUF UD-Q4_K_XL/*` keeps one quant of many, `openai/X !metal/*` drops a
+# folder. With a glob, a file has to match one; with a `!glob`, it must match none. The README, licence and
+# notice files at the top of the repo are kept unless a `!glob` names them. A selection that matches nothing
+# upstream fails like a vanished repo: a renamed folder upstream must not empty the archive.
 set -euo pipefail
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/model-archive.env"
@@ -77,15 +83,21 @@ if ! share_ready; then
 fi
 
 repos=()
+declare -A selection=() # repo -> its globs, space-separated; empty for the whole repo
 while read -r line; do
     line=${line%%#*}
-    line=${line//[[:space:]]/}
-    [ -n "$line" ] || continue
-    if ! [[ "$line" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-        echo "model-archive: '$line' in $list is not an <org>/<model> repo id" >&2
+    read -r repo globs <<<"$line" || true
+    [ -n "${repo:-}" ] || continue
+    if ! [[ "$repo" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "model-archive: '$repo' in $list is not an <org>/<model> repo id" >&2
         exit 1
     fi
-    repos+=("$line")
+    if [ -n "${selection[$repo]+set}" ]; then
+        echo "model-archive: $repo is in $list twice" >&2
+        exit 1
+    fi
+    repos+=("$repo")
+    selection[$repo]=$(printf '%s' "$globs" | tr -s '[:space:]' ' ')
 done <"$list"
 
 if [ "$mode" = verify ]; then
@@ -140,10 +152,35 @@ file_ok() { # file_ok <file> <sha256 or ""> <git blob id>: the hash Hugging Face
     fi
 }
 
+# selected <path>: is the file in this repo's selection? Reads the caller's globs array and sets its
+# include_hit when an include glob matches, so a selection that matches nothing can be told apart.
+selected() {
+    local g has_include=""
+    for g in "${globs[@]}"; do
+        if [[ "$g" == '!'* ]]; then
+            # shellcheck disable=SC2053 # the glob is meant to match
+            [[ "$1" == ${g:1} ]] && return 1
+        else
+            has_include=1
+            # shellcheck disable=SC2053
+            if [[ "$1" == $g ]]; then
+                include_hit=1
+                return 0
+            fi
+        fi
+    done
+    [ -z "$has_include" ] && return 0
+    local up=${1^^}
+    [[ "$1" != */* && ( "$up" == README* || "$up" == LICEN[CS]E* || "$up" == NOTICE* ) ]]
+}
+
 archive_repo() {
-    local repo=$1 dest="$archive/$1" cur="" code meta="$tmp/meta.json" files="$tmp/files.tsv"
+    local repo=$1 dest="$archive/$1" cur="" cur_sel="" code meta="$tmp/meta.json" files="$tmp/files.tsv"
+    local sel=${selection[$1]} include_hit="" globs=()
+    read -ra globs <<<"$sel" || true
     if [ -L "$dest/latest" ] && [ -f "$dest/latest/MANIFEST.sha256" ]; then
         cur=$(readlink "$dest/latest")
+        cur_sel=$(sed -n 's/^select=//p' "$dest/$cur/SOURCE" 2>/dev/null)
     fi
 
     code=$(api_get "https://huggingface.co/api/models/$repo/revision/main?blobs=true" "$meta")
@@ -160,7 +197,7 @@ archive_repo() {
     local rev
     rev=$(jq -r '.sha // empty' "$meta")
     [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { fail "$repo: no revision in the API answer"; return; }
-    if [ "$rev" = "$cur" ]; then
+    if [ "$rev" = "$cur" ] && [ "$sel" = "$cur_sel" ]; then
         log "ok   $repo ${rev:0:10} (unchanged)"
         return
     fi
@@ -168,8 +205,9 @@ archive_repo() {
     # path, size, sha256 (large files) and git blob id (small ones), one line each. An empty column is "-":
     # tab is whitespace to read, so two tabs in a row would run together and shift the columns.
     jq -r '.siblings[] | [.rfilename, (.lfs.size // .size // -1), (.lfs.sha256 // "-"), (.blobId // "-")] | @tsv' \
-        "$meta" >"$files"
-    local path size sha blob total=0 fetch=0 nfiles=0
+        "$meta" >"$tmp/upstream.tsv"
+    local path size sha blob total=0 fetch=0 nfiles=0 nupstream=0
+    : >"$files"
     while IFS=$'\t' read -r path size sha blob; do
         [ "$sha" = - ] && sha=""
         [ "$blob" = - ] && blob=""
@@ -181,14 +219,26 @@ archive_repo() {
             fail "$repo: refusing upstream file entry '$path'"
             return
         fi
+        nupstream=$((nupstream + 1))
+        selected "$path" || continue
+        printf '%s\t%s\t%s\t%s\n' "$path" "$size" "${sha:--}" "${blob:--}" >>"$files"
         total=$((total + size))
         nfiles=$((nfiles + 1))
         if [ -z "$cur" ] || [ -z "$sha" ] || ! grep -q "^$sha  " "$dest/$cur/MANIFEST.sha256"; then
             fetch=$((fetch + size))
         fi
-    done <"$files"
+    done <"$tmp/upstream.tsv"
 
-    if [ -n "$cur" ]; then
+    local g has_include=""
+    for g in "${globs[@]}"; do
+        [[ "$g" == '!'* ]] || has_include=1
+    done
+    if { [ -n "$has_include" ] && [ -z "$include_hit" ]; } || [ "$nfiles" -eq 0 ]; then
+        fail "$repo: '$sel' matches none of its $nupstream files upstream; keeping ${cur:-nothing archived}"
+        return
+    fi
+    # a new selection is meant to change the size; the guard is for the same selection shrinking
+    if [ -n "$cur" ] && [ "$sel" = "$cur_sel" ]; then
         local old_total
         old_total=$(sed -n 's/^bytes=//p' "$dest/$cur/SOURCE")
         if [ "${old_total:-0}" -gt 0 ] && [ "$total" -lt $((old_total / 2)) ]; then
@@ -197,11 +247,15 @@ archive_repo() {
         fi
     fi
 
-    local what="new"
-    [ -n "$cur" ] && what="${cur:0:10} -> ${rev:0:10}"
-    [ -z "$cur" ] && what="new ${rev:0:10}"
+    local what="new ${rev:0:10}" of="" replaced=""
+    if [ -n "$cur" ]; then
+        what="${cur:0:10} -> ${rev:0:10}"
+        [ "$rev" = "$cur" ] && what="${rev:0:10}, new selection"
+        [ "$rev" != "$cur" ] && replaced=", then remove ${cur:0:10}"
+    fi
+    [ -n "$sel" ] && of=" of $nupstream ($sel)"
     if [ "$mode" = dry ]; then
-        log "would $repo: $what, $nfiles files, $(human "$total"), $(human "$fetch") to download${cur:+, then remove ${cur:0:10}}"
+        log "would $repo: $what, $nfiles files$of, $(human "$total"), $(human "$fetch") to download$replaced"
         return
     fi
 
@@ -212,7 +266,7 @@ archive_repo() {
         fail "$repo: needs $(human "$fetch"), the share has $(human "$avail") free"
         return
     fi
-    log "get  $repo: $what, $nfiles files, $(human "$fetch") to download"
+    log "get  $repo: $what, $nfiles files$of, $(human "$fetch") to download"
 
     local start=$SECONDS manifest="$tmp/manifest" target old url
     : >"$manifest"
@@ -250,6 +304,13 @@ archive_repo() {
         fi
     done 3<"$files"
 
+    # a partial build from an interrupted run with another selection can hold files this one does not keep;
+    # the archived revision is exactly what its manifest lists
+    cut -c67- "$manifest" >"$tmp/keep"
+    (cd "$work" && find . -type f -printf '%P\n') | { grep -vxFf "$tmp/keep" || true; } | while read -r path; do
+        rm -f "$work/$path"
+    done
+    find "$work" -mindepth 1 -type d -empty -delete
     cp "$manifest" "$work/MANIFEST.sha256"
     {
         echo "repo=$repo"
@@ -258,6 +319,7 @@ archive_repo() {
         echo "license=$(jq -r '.cardData.license // ([.tags[]? | select(startswith("license:")) | ltrimstr("license:")] | first) // "unknown"' "$meta")"
         echo "upstream_modified=$(jq -r '.lastModified // "unknown"' "$meta")"
         echo "archived=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "select=$sel"
         echo "files=$nfiles"
         echo "bytes=$total"
     } >"$work/SOURCE"
