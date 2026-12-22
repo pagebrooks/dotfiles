@@ -204,7 +204,7 @@ model card). It asks once for the archive directory (default `<NAS mount>/backup
   `~/.local/share/model-archive/archive.log`.
 - **Check**: `model-archive.sh --dry-run` lists what would be downloaded and removed;
   `model-archive.sh --verify` re-hashes the whole archive against the manifests and downloads nothing.
-- **First run**: the whole list is about 527 GB. Start it by hand when the line is free:
+- **First run**: the whole list is about 600 GB. Start it by hand when the line is free:
   `systemctl --user start model-archive.service`, then follow the log.
 
 ## WSL
