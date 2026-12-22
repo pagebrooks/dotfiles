@@ -8,8 +8,10 @@ case $- in
       *) return;;
 esac
 
-# Start tmux in every new terminal tab; each tab gets its own session. Not in VS Code's terminal.
-if command -v tmux >/dev/null 2>&1 && [ -z "$TMUX" ] && [[ "$TERM" != screen* ]] && [[ "$TERM" != tmux* ]] &&
+# Start tmux in every new terminal tab; each tab gets its own session. Not in VS Code's terminal, and
+# not without a terminal (a script probing an interactive shell with `bash -ic`): tmux can't start
+# there, and the exec would end the shell before the rest of this file ran.
+if [ -t 0 ] && command -v tmux >/dev/null 2>&1 && [ -z "$TMUX" ] && [[ "$TERM" != screen* ]] && [[ "$TERM" != tmux* ]] &&
     [ -z "$VSCODE_INJECTION" ] && [ "$TERM_PROGRAM" != "vscode" ]; then
     exec tmux new-session
 fi
@@ -120,13 +122,12 @@ export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
 
 # === WSL (work machine: Ubuntu under Windows Terminal) ===
 if [ -n "${WSL_DISTRO_NAME:-}" ]; then
-    # /etc/wsl.conf turns off appendWindowsPath (slow completion, .exe files shadowing Linux tools).
-    # Keep the few Windows tools nvim and gh rely on reachable: win32yank.exe, explorer.exe, powershell.exe.
-    for d in /mnt/c/Windows/System32 /mnt/c/Windows /mnt/c/Windows/System32/WindowsPowerShell/v1.0; do
-        case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$PATH:$d" ;; esac
-    done
-    # open links in the Windows browser (wslview comes from the wslu package)
-    if command -v wslview >/dev/null; then export BROWSER=wslview; else export BROWSER=explorer.exe; fi
+    # No Windows directories on PATH: /etc/wsl.conf turns off appendWindowsPath (slow completion, .exe
+    # files shadowing Linux tools), and the work setup's doctor fails on any /mnt/c entry.
+    # win32yank.exe is in ~/.local/bin; call anything else from Windows by its full path.
+    # Open links in the Windows browser: wslview where the wslu package exists (Ubuntu up to 24.04).
+    # The work setup's env file, loaded from ~/.bashrc.local, replaces this with its own opener.
+    if command -v wslview >/dev/null; then export BROWSER=wslview; else export BROWSER=/mnt/c/Windows/explorer.exe; fi
 fi
 
 # global dotnet tools (roslyn-language-server for nvim)

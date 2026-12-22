@@ -47,11 +47,16 @@ Per-machine files, never committed:
 
 - `~/.bashrc.local` — local env; sourced at the end of bashrc. Not for API keys: every process started from the
   shell inherits what it exports, Claude Code and everything it runs included. Keys go in the keyring (below).
+  On the work machine also the line that loads the work setup's shell environment; coming last, its `BROWSER`
+  wins over the one bashrc sets
 - `~/.config/restic-backup.env` — where this machine backs up to (NAS address, export, repository path);
   written by `install/backup.sh`. The repository password is in `~/.config/restic/password`, mode 600
 - `~/.config/weather-location` — one line, the place the status bar shows the temperature for (`Town, ST`,
   an airport code, `lat,long`); without it wttr.in goes by the machine's IP address
-- `~/.gitconfig.local` — `[user] email`, `signingkey`, `[credential]` helpers; included at the end of gitconfig
+- `~/.gitconfig.local` — `[user] email`, `signingkey`, `[credential]` helpers; included at the end of gitconfig.
+  On the work machine also the work setup's `[include]` and `init.templateDir`
+- `~/.config/user-dirs.dirs` — on the work machine, `XDG_PROJECTS_DIR="$HOME/projects"`: the work setup
+  defaults to `~/Projects`, while `CDPATH` and the tmux project picker use `~/projects`
 - `~/.claude/CLAUDE.md` — machine-specific Claude Code instructions (e.g. work stack and branch model); the shared
   ones are `config/claude/rules/personal.md`
 - `~/.claude/settings.json` — Claude Code rewrites it, so it stays per-machine; `link.sh` only sets its `statusLine`
@@ -212,9 +217,14 @@ model card). It asks once for the archive directory (default `<NAS mount>/backup
 wezterm on Windows reads `%USERPROFILE%\.wezterm.lua`, a stub that `install/wezterm-windows.sh` writes to load
 `home/wezterm.lua` over `\\wsl.localhost` and open the WSL distro by default. Its paste is `ctrl+shift+v`, so
 `ctrl+v` reaches nvim's visual-block mode (Windows Terminal would need `ctrl+v` unbound). nvim reaches the
-Windows clipboard through `win32yank.exe`, which `deps.sh` installs. `deps.sh` also disables `appendWindowsPath`
-in `/etc/wsl.conf` (apply with `wsl --shutdown`); bashrc re-adds `System32` so `win32yank.exe`, `explorer.exe`
-and `powershell.exe` stay reachable, and sets `BROWSER` so links open in Windows.
+Windows clipboard through `win32yank.exe`, which `deps.sh` installs into `~/.local/bin`. `deps.sh` also disables
+`appendWindowsPath` in `/etc/wsl.conf` (apply with `wsl --shutdown`), and bashrc adds no Windows directories
+back to `PATH`: the work setup's doctor fails on any `/mnt/c` entry, and the install scripts call
+`powershell.exe` and `reg.exe` by full path. bashrc sets `BROWSER` so links open in Windows: `wslview` where
+the `wslu` package exists (Ubuntu up to 24.04), `explorer.exe` otherwise.
+
+bashrc execs tmux only when there is a terminal, so a script that starts an interactive shell without one
+(the work setup's doctor does, to see what a new shell loads) still gets the rest of the file.
 
 ## Testing the bootstrap on a clean image
 

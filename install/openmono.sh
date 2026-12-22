@@ -12,9 +12,17 @@ family=OpenMonoNerd
 url="https://github.com/anomalyco/openmono/releases/download/v$version/$family-$version.zip"
 on_wsl=${WSL_DISTRO_NAME:-}
 
+# win_env NAME: a Windows environment variable, read through Windows PowerShell by its full path: no
+# Windows directories are on PATH, and wslu (wslvar) is in Ubuntu's archive only up to 24.04.
+win_env() {
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive \
+        -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \$env:$1" </dev/null | tr -d '\r'
+}
+
 if [ -n "$on_wsl" ]; then
-    command -v wslvar >/dev/null || { echo "wslvar missing; run install/deps.sh first (wslu)"; exit 1; }
-    win_dir=$(wslvar LOCALAPPDATA)'\Microsoft\Windows\Fonts' # per-user font dir, Windows 10 1809+
+    win_local=$(win_env LOCALAPPDATA)
+    [ -n "$win_local" ] || { echo "could not read %LOCALAPPDATA% from Windows"; exit 1; }
+    win_dir=$win_local'\Microsoft\Windows\Fonts' # per-user font dir, Windows 10 1809+
     dest=$(wslpath "$win_dir")
 else
     dest="$HOME/.local/share/fonts/OpenMono"
@@ -34,7 +42,7 @@ mkdir -p "$dest"
 
 if [ -n "$on_wsl" ]; then
     # Windows only picks up a per-user font once it is registered under HKCU. reg.exe by full path:
-    # deps.sh turns off appendWindowsPath, and this may run outside bashrc's PATH fix.
+    # no Windows directories are on PATH (deps.sh turns off appendWindowsPath).
     reg=/mnt/c/Windows/System32/reg.exe
     key='HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
     for f in "$tmp/$family-$version"/ttf/*.ttf; do

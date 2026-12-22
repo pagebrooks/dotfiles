@@ -9,12 +9,14 @@ export PATH="$bin:$PATH" # fd, bat, mise land here; a fresh shell may not have i
 on_wsl=${WSL_DISTRO_NAME:-}
 
 pkgs=(git curl ca-certificates build-essential unzip ripgrep fd-find bat tmux gh jq htop bc python3)
-if [ -n "$on_wsl" ]; then
-    pkgs+=(wslu) # wslview: open URLs in the Windows browser
-else
-    pkgs+=(libsecret-tools) # secret-tool: bin/fc reads the Freedcamp key from the GNOME keyring
-fi
 sudo apt-get update -q
+if [ -z "$on_wsl" ]; then
+    pkgs+=(libsecret-tools) # secret-tool: bin/fc reads the Freedcamp key from the GNOME keyring
+elif apt-cache show wslu >/dev/null 2>&1; then
+    # wslview: open URLs in the Windows browser (bashrc's BROWSER). Optional: Ubuntu's archive has wslu
+    # only up to 24.04, so it is installed where apt knows it, and nothing else here needs it.
+    pkgs+=(wslu)
+fi
 sudo apt-get install -y -q "${pkgs[@]}"
 
 # Debian and Ubuntu rename these to avoid clashes; nvim, fzf-lua and bashrc expect the real names
@@ -55,7 +57,7 @@ if [ -n "$on_wsl" ]; then
         rm -rf "$tmp"
     fi
     # Stop WSL appending the whole Windows PATH (slow completion, .exe files shadowing Linux tools).
-    # bashrc adds System32 back for the few .exe tools in use. Applies after `wsl --shutdown`.
+    # bashrc adds none of it back: Windows tools are called by full path. Applies after `wsl --shutdown`.
     if ! grep -qs appendWindowsPath /etc/wsl.conf; then
         printf '\n[interop]\nappendWindowsPath = false\n' | sudo tee -a /etc/wsl.conf >/dev/null
         echo "added [interop] appendWindowsPath = false to /etc/wsl.conf; run 'wsl --shutdown' from Windows to apply"
