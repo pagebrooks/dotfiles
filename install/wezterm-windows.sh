@@ -9,7 +9,12 @@ set -euo pipefail
 
 dotfiles=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 src=$(wslpath -w "$dotfiles/home/wezterm.lua") # \\wsl.localhost\<distro>\home\...
-stub="$(wslpath "$(wslvar USERPROFILE)")/.wezterm.lua"
+# %USERPROFILE%, read through Windows PowerShell by its full path: no Windows directories are on PATH,
+# and wslu (wslvar) is in Ubuntu's archive only up to 24.04.
+win_home=$(/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive \
+    -Command '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $env:USERPROFILE' </dev/null | tr -d '\r')
+[ -n "$win_home" ] || { echo "could not read %USERPROFILE% from Windows"; exit 1; }
+stub="$(wslpath "$win_home")/.wezterm.lua"
 
 if [ ! -x "/mnt/c/Program Files/WezTerm/wezterm-gui.exe" ]; then
     echo "note: wezterm is not installed on Windows; from PowerShell: winget install wez.wezterm"
