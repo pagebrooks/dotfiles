@@ -37,7 +37,7 @@ lockfile revisions and nvim-treesitter builds the parsers.
   `tmux/` (status bar scripts), `git/ignore`, `mise/config.toml`
 - `config/claude/` → `~/.claude/`: `rules/personal.md`, `statusline.sh`, `hooks/`, and each directory in
   `skills/` (one link per skill, so skills from elsewhere can sit beside them)
-- `bin/<cmd>` → `~/.local/bin/<cmd>`: small commands of my own, e.g. `fc`
+- `bin/<cmd>` → `~/.local/bin/<cmd>`: small commands of my own, e.g. `fc` and `asana`
 - `backup/`: the scripts and systemd units of the opt-in backup and model archive. `link.sh` links none of
   it; only `install/backup.sh` and `install/model-archive.sh` do, on the machines where you run them.
 - `install/`: one script per tool that is not in Debian's packages. `link.sh` is the only script a new machine
@@ -73,6 +73,7 @@ Claude Code creates its worktrees for this repo under `.claude/worktrees/`, whic
   History is unlimited, timestamped, and shared across panes as you type. `cd <project>` works from anywhere
   via `CDPATH`. `EDITOR` is nvim. Aliases: `vi`/`vim`, `glol`, `myip`, `weather`, `myprofile`.
 - **git**: `git cs` commits with the message Claude left for that worktree (it opens in the editor first).
+  Where `asana.ref` is set it also links the commit to its Asana task (below).
   SSH-signed commits, `delta` as pager, `pull.rebase`, `push.autoSetupRemote`, `main` as default branch.
   Histogram diffs with moved code shown as moves, zdiff3 conflict markers, `--fixup` commits squashed by
   `rebase -i`, the diff shown while writing a commit message, pruned remote branches, newest branches first.
@@ -153,6 +154,27 @@ secret-tool store --label='Freedcamp API secret' service freedcamp kind api_secr
 ```
 
 On WSL, with no keyring, use `pass insert freedcamp/api_key` and `pass insert freedcamp/api_secret` instead.
+
+## Asana task links in commits
+
+Opt-in, per repo: where `git config asana.ref true` is set (or an `includeIf` for the work directories in
+`~/.gitconfig.local` sets it), `git cs` makes sure the commit message ends in `Ref: <Asana task URL>`, which
+`gh pr create --fill` then carries into the pull request.
+
+- After you save the message, if it has no Asana link, a picker pops up with the open tasks of the current
+  project, yours first (●). Enter adds the link; Esc commits without one.
+- ctrl-s in the picker changes the project, for the next sprint. The choice is remembered
+  (`~/.local/state/asana/state.json`); `asana project` changes it outside a commit.
+- The task is remembered for the branch (`branch.<name>.asanatask`), so later commits in the worktree show
+  the `Ref:` line in the editor already. Delete that line to pick another task; a link pasted by hand is
+  kept and remembered too.
+
+`asana pick` on its own prints the picked task's URL. The token is a personal access token (Asana: Settings >
+Apps > Developer apps), read from the keyring on each call like `fc`'s:
+
+```sh
+secret-tool store --label='Asana token' service asana kind token   # or, on WSL: pass insert asana/token
+```
 
 ## Backups
 

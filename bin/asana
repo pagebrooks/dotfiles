@@ -1,0 +1,224 @@
+#!/usr/bin/env -S python3 -I
+"""asana: fuzzy-pick an Asana task and print its URL, for the Ref: line of a commit or pull request.
+
+usage:
+  asana pick      pick an open task from the current project; prints its URL, exits 1 when nothing is picked
+  asana project   pick the project `asana pick` lists (the sprint); it is remembered until changed
+
+In the task list ctrl-s changes the project without leaving the picker, so a new sprint is one key away.
+Your own tasks come first, marked ●. `git cs` runs `asana pick` through asana-ref-editor when a commit
+message has no Asana link.
+
+The chosen workspace and project are kept in ~/.local/state/asana/state.json: per machine, and never in
+the dotfiles repo, which is public.
+
+The personal access token (Asana: Settings > Apps > Developer apps) is looked up on every call and never
+read from the environment:
+  secret-tool lookup service asana kind token   GNOME keyring
+  pass show asana/token                         elsewhere
+Store it once with:
+  secret-tool store --label='Asana token' service asana kind token
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://app.asana.com/api/1.0"
+TASK_URL = re.compile(r"https://app\.asana\.com/[\w/.?=&%-]+")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "asana", "state.json")
+MAX_PAGES = 30  # 100 rows a page: a guard against paging for ever, not a limit anyone should reach
+PURPLE, DIM, RESET = "\033[38;2;189;147;249m", "\033[2m", "\033[0m"  # Dracula purple, as in the prompt
+
+_token = None
+
+
+def die(msg):
+    print(f"asana: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def token():
+    global _token
+    if _token:
+        return _token
+    if shutil.which("secret-tool") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        r = subprocess.run(["secret-tool", "lookup", "service", "asana", "kind", "token"],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            _token = r.stdout.strip()
+    if not _token and shutil.which("pass"):
+        r = subprocess.run(["pass", "show", "asana/token"], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            _token = r.stdout.splitlines()[0].strip()  # pass convention: the secret is the first line
+    if not _token:
+        die("no Asana token in the keyring or pass; store one with:\n"
+            "  secret-tool store --label='Asana token' service asana kind token\n"
+            "  (or: pass insert asana/token)")
+    return _token
+
+
+def get(path, **params):
+    """Every row of a GET, following Asana's pages; a single object comes back as it is."""
+    rows, offset = [], None
+    for _ in range(MAX_PAGES):
+        query = dict(params, **({"offset": offset} if offset else {}))
+        url = f"{BASE}{path}?{urllib.parse.urlencode(query)}"
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {token()}", "Accept": "application/json", "User-Agent": "asana-pick"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                body = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            text = e.read().decode(errors="replace")
+            try:
+                msg = "; ".join(err.get("message", "") for err in json.loads(text)["errors"])
+            except (ValueError, KeyError, TypeError, AttributeError):
+                msg = text
+            die(f"HTTP {e.code}: {msg.strip()[:500]}")
+        except urllib.error.URLError as e:
+            die(f"request failed: {e.reason}")
+        except ValueError:
+            die("Asana sent a reply that is not JSON")
+        data = body.get("data")
+        if not isinstance(data, list):
+            return data
+        rows += data
+        offset = (body.get("next_page") or {}).get("offset")
+        if not offset:
+            break
+    return rows
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp, STATE)
+
+
+def clean(text):
+    """Text from Asana, safe as one fzf field: no tabs, newlines or terminal escapes."""
+    return re.sub(r"\s+", " ", re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", str(text or ""))).strip()
+
+
+def fzf(lines, prompt, header, expect=None):
+    """Run fzf over "<shown>\\t<value>" lines. Returns (key, value); value is None when nothing is picked."""
+    env = dict(os.environ)
+    # ~/.fzf/bin is only on an interactive shell's PATH; after it, so an fzf already on PATH wins
+    env["PATH"] = env.get("PATH", "") + os.pathsep + os.path.expanduser("~/.fzf/bin")
+    if not shutil.which("fzf", path=env["PATH"]):
+        die("fzf is not installed (install/deps.sh)")
+    cmd = ["fzf", f"--prompt={prompt}", f"--header={header}", "--reverse", "--no-info", "--ansi",
+           "--delimiter=\t", "--with-nth=1", "--tmux=center,70%,60%"]  # a popup inside tmux, inline outside
+    if expect:
+        cmd.append(f"--expect={expect}")
+    out = subprocess.run(cmd, input="\n".join(lines), stdout=subprocess.PIPE, text=True, env=env).stdout
+    rows = out.split("\n")
+    key = rows.pop(0) if expect else ""
+    picked = rows[0] if rows and rows[0] else None
+    return key, picked.split("\t")[-1] if picked else None
+
+
+def me_and_workspace(state):
+    """My user id and the workspace to look in, asked for once and then remembered."""
+    if state.get("me") and state.get("workspace"):
+        return
+    me = get("/users/me", opt_fields="name,workspaces.name")
+    spaces = me.get("workspaces") or []
+    if not spaces:
+        die("this Asana account has no workspace")
+    gid = spaces[0]["gid"]
+    if len(spaces) > 1:
+        _, gid = fzf([f"{clean(w.get('name'))}\t{w['gid']}" for w in spaces], "workspace> ",
+                     "Asana workspace to pick tasks from")
+        if not gid:
+            sys.exit(1)
+    state["me"], state["workspace"] = me["gid"], gid
+    save_state(state)
+
+
+def choose_project(state):
+    """Pick the project to list tasks from. Returns False when the picker is dismissed."""
+    me_and_workspace(state)
+    print("asana: loading projects…", file=sys.stderr)
+    projects = get("/projects", workspace=state["workspace"], archived="false", limit=100, opt_fields="name")
+    # newest name first, so "Engineering Sprint 2026.52" sits above 2026.51 once "sprint" is typed
+    projects.sort(key=lambda p: clean(p.get("name")).lower(), reverse=True)
+    names = {p["gid"]: clean(p.get("name")) for p in projects}
+    current = (state.get("project") or {}).get("name")
+    _, gid = fzf([f"{name}\t{gid}" for gid, name in names.items()], "project> ",
+                 f"now: {current}" if current else "project (sprint) to pick tasks from")
+    if not gid or gid not in names:
+        return False
+    state["project"] = {"gid": gid, "name": names[gid]}
+    save_state(state)
+    return True
+
+
+def task_lines(state):
+    project = state["project"]["gid"]
+    tasks = get(f"/projects/{project}/tasks", completed_since="now", limit=100,
+                opt_fields="name,permalink_url,assignee.name,memberships.project.gid,memberships.section.name")
+    lines = []
+    for t in tasks:
+        url = t.get("permalink_url") or ""
+        if not TASK_URL.fullmatch(url) or not clean(t.get("name")):
+            continue
+        assignee = t.get("assignee") or {}
+        mine = assignee.get("gid") == state["me"]
+        section = next((clean((m.get("section") or {}).get("name")) for m in t.get("memberships") or []
+                        if (m.get("project") or {}).get("gid") == project), "")
+        detail = " · ".join(x for x in (section, clean(assignee.get("name")) or "unassigned") if x)
+        mark = f"{PURPLE}●{RESET}" if mine else " "
+        lines.append((not mine, f"{mark} {clean(t['name'])}  {DIM}{detail}{RESET}\t{url}"))
+    return [line for _, line in sorted(lines, key=lambda x: x[0])]  # mine first, Asana's order within each
+
+
+def pick():
+    state = load_state()
+    me_and_workspace(state)
+    if not state.get("project") and not choose_project(state):
+        return 1
+    while True:
+        key, url = fzf(task_lines(state), "asana> ",
+                       f"{state['project']['name']}   ● mine   ctrl-s: change project", expect="ctrl-s")
+        if key == "ctrl-s":
+            choose_project(state)
+            continue
+        if not url:
+            return 1
+        print(url)
+        return 0
+
+
+def main(argv):
+    if len(argv) != 1 or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv and argv[0] in ("-h", "--help") else 2
+    if argv[0] == "pick":
+        return pick()
+    if argv[0] == "project":
+        return 0 if choose_project(load_state()) else 1
+    die(f"unknown command {argv[0]!r}; use pick or project")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

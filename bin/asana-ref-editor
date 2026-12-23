@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# asana-ref-editor: the editor `git cs` hands a commit message to in a repo with `asana.ref = true`.
+# It makes sure the message carries a "Ref: <Asana task URL>" trailer:
+#
+#   1. before the editor opens, the task already chosen for this branch is added, so it can be seen
+#      and changed;
+#   2. the real editor runs on the message;
+#   3. if the saved message has no Asana link, the task picker (`asana pick`) pops up and the task
+#      picked is added. Esc in the picker commits without one.
+#
+# The task is remembered per branch (git config branch.<name>.asanatask), so every later commit in the
+# worktree gets it without asking. To change it, delete the Ref: line in the editor: the picker comes
+# back. A link pasted by hand is kept and remembered the same way.
+#
+# Usage: CS_EDITOR=<real editor command> asana-ref-editor <message file>
+set -euo pipefail
+
+msg=$1
+link='https://app\.asana\.com/[A-Za-z0-9/._?=&%-]+'
+
+# the message as it will be committed: nothing below the scissors line of commit.verbose (a diff can
+# hold a link of its own), no comment lines
+message() { sed '/^# -\{24\} >8 -\{24\}$/,$d' "$msg" | git stripspace --strip-comments; }
+task_in_message() { message | grep -Eo -m1 "$link" || true; }
+add_ref() { git interpret-trailers --in-place --trailer "Ref: $1" "$msg"; }
+
+branch=$(git symbolic-ref --quiet --short HEAD || true) # empty on a detached HEAD: nothing is remembered
+key="branch.$branch.asanatask"
+remembered=""
+[ -n "$branch" ] && remembered=$(git config --get "$key" || true)
+
+if [ -n "$remembered" ] && [ -z "$(task_in_message)" ]; then
+    add_ref "$remembered"
+fi
+
+# the editor command may carry arguments ("nvim -f"), so the shell splits it, as git does
+sh -c "${CS_EDITOR:-vi} \"\$@\"" editor "$msg"
+
+# an emptied message aborts the commit: leave it empty
+[ -n "$(message)" ] || exit 0
+
+task=$(task_in_message)
+if [ -z "$task" ]; then
+    task=$(asana pick) || task=""
+    if ! printf '%s\n' "$task" | grep -Eqx "$link"; then
+        echo "git cs: no Asana task linked" >&2
+        exit 0
+    fi
+    add_ref "$task"
+fi
+if [ -n "$branch" ] && [ "$task" != "$remembered" ]; then
+    git config "$key" "$task"
+fi
