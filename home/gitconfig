@@ -88,7 +88,10 @@
 	# cs: commit with the message Claude suggested for this worktree. Claude writes it to SUGGESTED_COMMIT in
 	# the worktree's own git directory; this opens it in the editor (edit, or empty it to abort), commits what
 	# is staged, and removes the file. In any other worktree there is no such file, so nothing is committed.
-	cs = "!f() { m=\"$(git rev-parse --absolute-git-dir)/SUGGESTED_COMMIT\"; if [ ! -s \"$m\" ]; then echo \"git cs: no suggested commit message for this worktree ($m)\" >&2; return 1; fi; git commit -e -F \"$m\" \"$@\" && rm -f \"$m\"; }; f"
+	# In a repo with `asana.ref = true` (set per repo, or for the work directories in ~/.gitconfig.local) the
+	# message also gets a "Ref: <Asana task URL>" trailer: bin/asana-ref-editor adds the branch's task, or
+	# pops up the task picker after the editor when the saved message has no Asana link.
+	cs = "!f() { m=\"$(git rev-parse --absolute-git-dir)/SUGGESTED_COMMIT\"; if [ ! -s \"$m\" ]; then echo \"git cs: no suggested commit message for this worktree ($m)\" >&2; return 1; fi; if [ \"$(git config --type=bool --get asana.ref)\" = true ]; then CS_EDITOR=\"$(git var GIT_EDITOR)\"; export CS_EDITOR GIT_EDITOR=asana-ref-editor; fi; git commit -e -F \"$m\" \"$@\" && rm -f \"$m\"; }; f"
 	#lg = log --color --graph --abbrev-commit --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset'
 	#ca = commit --amend --no-edit
 	#st = status
