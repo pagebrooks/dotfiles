@@ -163,6 +163,7 @@ Opt-in, per repo: where `git config asana.ref true` is set (or an `includeIf` fo
 
 - After you save the message, if it has no Asana link, a picker pops up with the open tasks of the current
   project, yours first (●). Enter adds the link; Esc commits without one.
+- Where tasks carry a "State" field, only those in state Active are listed; ctrl-o shows every open task.
 - ctrl-s in the picker changes the project, for the next sprint. The choice is remembered
   (`~/.local/state/asana/state.json`); `asana project` changes it outside a commit.
 - The task is remembered for the branch (`branch.<name>.asanatask`), so later commits in the worktree show
