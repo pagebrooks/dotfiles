@@ -4,10 +4,12 @@
 usage:
   asana pick      pick an open task from the current project; prints its URL, exits 1 when nothing is picked
   asana project   pick the project `asana pick` lists (the sprint); it is remembered until changed
+  asana fields    count the columns and custom field values of the project's open tasks (no task names)
 
 In the task list ctrl-s changes the project without leaving the picker, so a new sprint is one key away.
-Your own tasks come first, marked ●. Where the project's tasks have a "State" field, only those in state
-Active are listed; ctrl-o shows every open task, and Active only again. `git cs` runs `asana pick` through asana-ref-editor when a commit
+Your own tasks come first, marked ●. Where the project's tasks have a state (New, Active, Resolved or
+Closed, as a custom field's value or as the board column), only those in state Active are listed; ctrl-o
+shows every open task, and Active only again. `asana fields` prints what the tasks carry. `git cs` runs `asana pick` through asana-ref-editor when a commit
 message has no Asana link.
 
 The chosen workspace and project are kept in ~/.local/state/asana/state.json: per machine, and never in
@@ -34,7 +36,9 @@ BASE = "https://app.asana.com/api/1.0"
 TASK_URL = re.compile(r"https://app\.asana\.com/[\w/.?=&%-]+")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "asana", "state.json")
-STATE_FIELD, ACTIVE = "state", "active"  # the custom field, and its value, of a task being worked on
+# A task's state is whichever of these its board column or one of its custom fields says, whatever the
+# field is called; ACTIVE is the one being worked on.
+STATES, ACTIVE = ("new", "active", "resolved", "closed"), "active"
 MAX_PAGES = 30  # 100 rows a page: a guard against paging for ever, not a limit anyone should reach
 PURPLE, DIM, RESET = "\033[38;2;189;147;249m", "\033[2m", "\033[0m"  # Dracula purple, as in the prompt
 
@@ -174,29 +178,63 @@ def choose_project(state):
     return True
 
 
+def open_tasks(project):
+    return get(f"/projects/{project}/tasks", completed_since="now", limit=100,
+               opt_fields="name,permalink_url,assignee.name,memberships.project.gid,memberships.section.name,"
+                          "custom_fields.name,custom_fields.display_value")
+
+
+def section_of(task, project):
+    return next((clean((m.get("section") or {}).get("name")) for m in task.get("memberships") or []
+                 if (m.get("project") or {}).get("gid") == project), "")
+
+
+def field_values(task):
+    """(field name, shown value) of each custom field of the task that has a value."""
+    return [(clean(f.get("name")), clean(f.get("display_value"))) for f in task.get("custom_fields") or []
+            if clean(f.get("display_value"))]
+
+
 def task_rows(state):
-    """The project's open tasks as (is active, fzf line), mine first. A task with no State field counts as
-    active, so a project that does not use the field lists everything."""
+    """The project's open tasks as (is active, fzf line), mine first. A task with no state counts as
+    active, so a project that does not use states lists everything."""
     project = state["project"]["gid"]
-    tasks = get(f"/projects/{project}/tasks", completed_since="now", limit=100,
-                opt_fields="name,permalink_url,assignee.name,memberships.project.gid,memberships.section.name,"
-                           "custom_fields.name,custom_fields.display_value")
     rows = []
-    for t in tasks:
+    for t in open_tasks(project):
         url = t.get("permalink_url") or ""
         if not TASK_URL.fullmatch(url) or not clean(t.get("name")):
             continue
         assignee = t.get("assignee") or {}
         mine = assignee.get("gid") == state["me"]
-        section = next((clean((m.get("section") or {}).get("name")) for m in t.get("memberships") or []
-                        if (m.get("project") or {}).get("gid") == project), "")
-        status = next((clean(f.get("display_value")) for f in t.get("custom_fields") or []
-                       if clean(f.get("name")).lower() == STATE_FIELD), None)
-        detail = " · ".join(x for x in (status, section, clean(assignee.get("name")) or "unassigned") if x)
+        section = section_of(t, project)
+        # a custom field's word before the column's: the field is the more deliberate of the two
+        status = next((v for v in [v for _, v in field_values(t)] + [section] if v.lower() in STATES), None)
+        detail = " · ".join(x for x in (status, section if section != status else "",
+                                        clean(assignee.get("name")) or "unassigned") if x)
         mark = f"{PURPLE}●{RESET}" if mine else " "
         rows.append((not mine, status is None or status.lower() == ACTIVE,
                      f"{mark} {clean(t['name'])}  {DIM}{detail}{RESET}\t{url}"))
     return [(active, line) for _, active, line in sorted(rows, key=lambda r: r[0])]  # Asana's order within each
+
+
+def fields():
+    """What the open tasks of the current project carry, as counts: to see what the Active filter can match."""
+    state = load_state()
+    me_and_workspace(state)
+    if not state.get("project") and not choose_project(state):
+        return 1
+    project, counts = state["project"]["gid"], {}
+    tasks = open_tasks(project)
+    for t in tasks:
+        for name, value in [("(board column)", section_of(t, project) or "(none)")] + field_values(t):
+            counts.setdefault(name, {}).setdefault(value, 0)
+            counts[name][value] += 1
+    print(f"{state['project']['name']}: {len(tasks)} open tasks")
+    for name, values in counts.items():
+        print(f"  {name}")
+        for value, n in sorted(values.items(), key=lambda kv: -kv[1])[:15]:
+            print(f"    {n:4}  {value[:60]}")
+    return 0
 
 
 def pick():
@@ -230,9 +268,11 @@ def main(argv):
         return 0 if argv and argv[0] in ("-h", "--help") else 2
     if argv[0] == "pick":
         return pick()
+    if argv[0] == "fields":
+        return fields()
     if argv[0] == "project":
         return 0 if choose_project(load_state()) else 1
-    die(f"unknown command {argv[0]!r}; use pick or project")
+    die(f"unknown command {argv[0]!r}; use pick, project or fields")
     return 2
 
 
